@@ -1,0 +1,158 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  ABSENT
+  EXCUSED
+  MANUAL
+}
+
+enum CaptureQuality {
+  ACCEPTED
+  BLURRY
+  LOW_LIGHT
+  MULTIPLE_FACES
+  NO_FACE
+  SPOOF_RISK
+}
+
+model Department {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  code      String   @unique
+  users     User[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model User {
+  id              String             @id @default(cuid())
+  externalId      String             @unique
+  name            String
+  email           String             @unique
+  passwordHash    String
+  role            Role               @default(USER)
+  avatarUrl       String?
+  phone           String?
+  departmentId    String?
+  department      Department?        @relation(fields: [departmentId], references: [id])
+  title           String?
+  isActive        Boolean            @default(true)
+  faceEmbeddings  FaceEmbedding[]
+  faceSamples     FaceSample[]
+  attendance      AttendanceRecord[]
+  qrTokens        QrBackupToken[]
+  auditLogs       AuditLog[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@index([role])
+  @@index([departmentId])
+}
+
+model FaceEmbedding {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vector    Json
+  quality   Float
+  source    String   @default("webcam")
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model FaceSample {
+  id             String         @id @default(cuid())
+  userId         String
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  imageUrl       String?
+  quality        CaptureQuality @default(ACCEPTED)
+  sharpness      Float
+  brightness     Float
+  faceCount      Int
+  livenessScore  Float?
+  createdAt      DateTime       @default(now())
+
+  @@index([userId])
+}
+
+model AttendanceRecord {
+  id           String           @id @default(cuid())
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date         DateTime         @db.Date
+  markedAt     DateTime         @default(now())
+  status       AttendanceStatus @default(PRESENT)
+  confidence   Float
+  source       String           @default("face")
+  cameraId     String?
+  camera       Camera?          @relation(fields: [cameraId], references: [id])
+  department   String
+  sessionId    String?
+  livenessPass Boolean          @default(false)
+  createdAt    DateTime         @default(now())
+
+  @@unique([userId, date])
+  @@index([date])
+  @@index([department])
+  @@index([status])
+}
+
+model Camera {
+  id          String             @id @default(cuid())
+  name        String
+  location    String
+  streamUrl   String?
+  isActive    Boolean            @default(true)
+  records     AttendanceRecord[]
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+}
+
+model QrBackupToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+}
+
+model ReportExport {
+  id          String   @id @default(cuid())
+  type        String
+  format      String
+  rangeStart  DateTime @db.Date
+  rangeEnd    DateTime @db.Date
+  fileUrl     String?
+  requestedBy String
+  createdAt   DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id])
+  action    String
+  metadata  Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  @@index([actorId])
+  @@index([action])
+}

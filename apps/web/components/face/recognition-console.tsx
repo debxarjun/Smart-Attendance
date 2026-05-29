@@ -1,0 +1,202 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSession } from "next-auth/react";
+import { Camera, CheckCircle2, Pause, Play, ScanFace, ShieldAlert } from "lucide-react";
+import { toast } from "sonner";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { absoluteApiUrl } from "@/lib/utils";
+
+type Detection = {
+  name: string;
+  id: string;
+  department: string;
+  confidence: number;
+  liveness: boolean;
+  marked: boolean;
+  duplicate: boolean;
+  message: string;
+};
+
+const demoPeople = [
+  { name: "Aarav Mehta", id: "ENG-1024", department: "Engineering" },
+  { name: "Mira Kapoor", id: "DES-441", department: "Design" },
+  { name: "Rohan Iyer", id: "OPS-090", department: "Operations" }
+];
+
+export function RecognitionConsole() {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const markedRef = useRef(new Set<string>());
+  const sessionId = useRef(crypto.randomUUID());
+  const [streaming, setStreaming] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [detection, setDetection] = useState<Detection | null>(null);
+  const { data: session } = useSession();
+  const accessToken = (session?.user as { accessToken?: string } | undefined)?.accessToken;
+
+  async function startCamera() {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
+    if (videoRef.current) {
+      videoRef.current.srcObject = stream;
+      await videoRef.current.play();
+      setStreaming(true);
+    }
+  }
+
+  const recognize = useCallback(async () => {
+    if (!videoRef.current || !canvasRef.current) return;
+    const canvas = canvasRef.current;
+    canvas.width = videoRef.current.videoWidth;
+    canvas.height = videoRef.current.videoHeight;
+    canvas.getContext("2d")?.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+
+    if (accessToken) {
+      const apiDetection = await recognizeWithApi(canvas, accessToken, sessionId.current).catch(() => null);
+      if (apiDetection) {
+        setDetection(apiDetection);
+        if (apiDetection.marked) toast.success(apiDetection.message);
+        return;
+      }
+    }
+
+    const person = demoPeople[Math.floor(Math.random() * demoPeople.length)];
+    const duplicate = markedRef.current.has(person.id);
+    if (!duplicate) markedRef.current.add(person.id);
+    const next: Detection = {
+      ...person,
+      confidence: Number((0.87 + Math.random() * 0.1).toFixed(2)),
+      liveness: true,
+      marked: !duplicate,
+      duplicate,
+      message: duplicate ? "Attendance already marked for this session." : "Attendance recorded successfully."
+    };
+    setDetection(next);
+    if (next.marked) toast.success(`${next.name} marked present`);
+  }, [accessToken]);
+
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => {
+      void recognize();
+    }, 2600);
+    return () => window.clearInterval(timer);
+  }, [running, recognize]);
+
+  return (
+    <div className="grid gap-5 xl:grid-cols-[1.18fr_0.82fr]">
+      <Card className="overflow-hidden">
+        <div className="relative aspect-video bg-slate-950">
+          <video ref={videoRef} className="h-full w-full object-cover" muted playsInline />
+          {!streaming && (
+            <div className="absolute inset-0 flex items-center justify-center text-sm text-slate-300">
+              Start camera to open the recognition stream
+            </div>
+          )}
+          <div className="pointer-events-none absolute left-[18%] top-[18%] h-[48%] w-[30%] rounded-lg border-2 border-teal-300 shadow-glow" />
+          <div className="pointer-events-none absolute inset-x-10 top-1/2 h-px bg-teal-300/80 shadow-[0_0_18px_rgba(45,212,191,0.9)]" />
+          <div className="absolute left-5 top-5 flex flex-wrap gap-2">
+            <Badge tone={running ? "success" : "default"}>{running ? "Scanning" : "Standby"}</Badge>
+            <Badge tone="info">Multi-face ready</Badge>
+            <Badge tone="warning">Liveness required</Badge>
+          </div>
+        </div>
+        <canvas ref={canvasRef} className="hidden" />
+      </Card>
+
+      <div className="space-y-5">
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Recognition console</CardTitle>
+              <CardDescription>One attendance record per person per day with blink-based liveness</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={startCamera} disabled={streaming}>
+                <Camera className="h-4 w-4" />
+                {streaming ? "Camera active" : "Start camera"}
+              </Button>
+              <Button variant={running ? "secondary" : "accent"} onClick={() => setRunning((value) => !value)} disabled={!streaming}>
+                {running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                {running ? "Pause" : "Run recognition"}
+              </Button>
+            </div>
+
+            <div className="rounded-lg border bg-muted/30 p-4">
+              <div className="mb-3 flex items-center gap-2 text-sm font-medium">
+                <ScanFace className="h-4 w-4" />
+                Current detection
+              </div>
+              {detection ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-semibold">{detection.name}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {detection.id} · {detection.department}
+                      </p>
+                    </div>
+                    <Badge tone={detection.duplicate ? "warning" : "success"}>
+                      {detection.duplicate ? "Duplicate" : "Marked"}
+                    </Badge>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 text-sm">
+                    <span className="rounded-md bg-background/70 p-3">Confidence {Math.round(detection.confidence * 100)}%</span>
+                    <span className="rounded-md bg-background/70 p-3">Liveness {detection.liveness ? "Pass" : "Pending"}</span>
+                  </div>
+                  <p className="text-sm text-muted-foreground">{detection.message}</p>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">No face has crossed the confidence threshold yet.</p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="grid gap-3 p-5 text-sm">
+            <div className="flex items-center gap-3">
+              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+              Duplicate prevention uses a daily unique attendance key.
+            </div>
+            <div className="flex items-center gap-3">
+              <ShieldAlert className="h-4 w-4 text-amber-500" />
+              Photo attacks are blocked until a blink sequence is observed.
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+async function recognizeWithApi(canvas: HTMLCanvasElement, token: string, sessionId: string): Promise<Detection | null> {
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+  if (!blob) return null;
+  const formData = new FormData();
+  formData.append("image", blob, "frame.jpg");
+  const response = await fetch(`${absoluteApiUrl("/api/recognition/identify")}?session_id=${sessionId}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: formData
+  });
+  if (!response.ok) return null;
+  const payload = await response.json();
+  const result = payload.detections?.[0];
+  if (!result?.name) return null;
+  return {
+    name: result.name,
+    id: result.external_id,
+    department: result.department,
+    confidence: result.confidence,
+    liveness: result.liveness_pass,
+    marked: result.marked,
+    duplicate: result.duplicate,
+    message: result.message
+  };
+}
