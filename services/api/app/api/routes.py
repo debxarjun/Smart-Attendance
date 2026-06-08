@@ -38,6 +38,7 @@ from app.schemas.contracts import (
 from app.services.attendance import attendance_counts, mark_attendance_once
 from app.services.reports import build_csv, build_pdf, build_xlsx
 from app.vision.face_engine import face_engine
+from app.vision.emotion import estimate_emotion
 from app.vision.liveness import liveness_tracker
 
 router = APIRouter()
@@ -273,6 +274,7 @@ async def identify_face(
         )
 
     frame = face_engine._decode(image_bytes)
+    emotion, emotion_confidence = estimate_emotion(frame)
     liveness = liveness_tracker.update(session_id, frame)
     user_result = await session.execute(
         select(User).options(selectinload(User.department)).where(User.id == matched_user_id)
@@ -292,6 +294,8 @@ async def identify_face(
                     department=department_name,
                     confidence=confidence,
                     distance=distance,
+                    emotion=emotion,
+                    emotion_confidence=emotion_confidence,
                     liveness_pass=False,
                     blink_count=liveness.blink_count,
                     marked=False,
@@ -321,6 +325,8 @@ async def identify_face(
                 department=department_name,
                 confidence=confidence,
                 distance=distance,
+                emotion=emotion,
+                emotion_confidence=emotion_confidence,
                 liveness_pass=True,
                 blink_count=liveness.blink_count,
                 marked=created,

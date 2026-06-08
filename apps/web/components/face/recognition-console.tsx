@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
-import { Camera, CheckCircle2, Pause, Play, ScanFace, ShieldAlert } from "lucide-react";
+import { Camera, CheckCircle2, Frown, Meh, Pause, Play, ScanFace, ShieldAlert, Smile } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -15,17 +15,39 @@ type Detection = {
   id: string;
   department: string;
   confidence: number;
+  emotion: Emotion;
+  emotionConfidence: number;
   liveness: boolean;
   marked: boolean;
   duplicate: boolean;
   message: string;
 };
 
+type Emotion = "Happy" | "Neutral" | "Sad";
+
 const demoPeople = [
   { name: "Aarav Mehta", id: "ENG-1024", department: "Engineering" },
   { name: "Mira Kapoor", id: "DES-441", department: "Design" },
   { name: "Rohan Iyer", id: "OPS-090", department: "Operations" }
 ];
+
+const emotionMeta = {
+  Happy: {
+    icon: Smile,
+    badgeTone: "success" as const,
+    panel: "border-emerald-400/40 bg-emerald-500/12 text-emerald-50"
+  },
+  Neutral: {
+    icon: Meh,
+    badgeTone: "info" as const,
+    panel: "border-indigo-400/40 bg-indigo-500/12 text-indigo-50"
+  },
+  Sad: {
+    icon: Frown,
+    badgeTone: "warning" as const,
+    panel: "border-amber-400/40 bg-amber-500/12 text-amber-50"
+  }
+};
 
 export function RecognitionConsole() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -69,6 +91,7 @@ export function RecognitionConsole() {
     const next: Detection = {
       ...person,
       confidence: Number((0.87 + Math.random() * 0.1).toFixed(2)),
+      ...estimateDemoEmotion(),
       liveness: true,
       marked: !duplicate,
       duplicate,
@@ -87,22 +110,24 @@ export function RecognitionConsole() {
   }, [running, recognize]);
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[1.18fr_0.82fr]">
+    <div className="grid gap-5 2xl:grid-cols-[minmax(0,1.7fr)_430px]">
       <Card className="overflow-hidden">
-        <div className="relative aspect-video bg-slate-950">
-          <video ref={videoRef} className="h-full w-full object-cover" muted playsInline />
+        <div className="relative min-h-[430px] bg-slate-950 md:min-h-[560px] xl:min-h-[640px]">
+          <video ref={videoRef} className="absolute inset-0 h-full w-full object-cover" muted playsInline />
           {!streaming && (
             <div className="absolute inset-0 flex items-center justify-center text-sm text-slate-300">
               Start camera to open the recognition stream
             </div>
           )}
-          <div className="pointer-events-none absolute left-[18%] top-[18%] h-[48%] w-[30%] rounded-lg border-2 border-teal-300 shadow-glow" />
+          <div className="pointer-events-none absolute inset-x-[10%] top-[10%] h-[72%] rounded-lg border-2 border-teal-300 shadow-glow" />
+          <div className="pointer-events-none absolute inset-x-[18%] top-[18%] h-[54%] rounded-lg border border-white/35" />
           <div className="pointer-events-none absolute inset-x-10 top-1/2 h-px bg-teal-300/80 shadow-[0_0_18px_rgba(45,212,191,0.9)]" />
           <div className="absolute left-5 top-5 flex flex-wrap gap-2">
             <Badge tone={running ? "success" : "default"}>{running ? "Scanning" : "Standby"}</Badge>
             <Badge tone="info">Multi-face ready</Badge>
             <Badge tone="warning">Liveness required</Badge>
           </div>
+          {detection && <EmotionOverlay detection={detection} />}
         </div>
         <canvas ref={canvasRef} className="hidden" />
       </Card>
@@ -138,17 +163,21 @@ export function RecognitionConsole() {
                     <div>
                       <p className="font-semibold">{detection.name}</p>
                       <p className="text-sm text-muted-foreground">
-                        {detection.id} · {detection.department}
+                        {detection.id} - {detection.department}
                       </p>
                     </div>
                     <Badge tone={detection.duplicate ? "warning" : "success"}>
                       {detection.duplicate ? "Duplicate" : "Marked"}
                     </Badge>
                   </div>
-                  <div className="grid grid-cols-2 gap-3 text-sm">
+                  <div className="grid gap-3 text-sm sm:grid-cols-3">
                     <span className="rounded-md bg-background/70 p-3">Confidence {Math.round(detection.confidence * 100)}%</span>
                     <span className="rounded-md bg-background/70 p-3">Liveness {detection.liveness ? "Pass" : "Pending"}</span>
+                    <span className="rounded-md bg-background/70 p-3">
+                      Emotion {detection.emotion} {Math.round(detection.emotionConfidence * 100)}%
+                    </span>
                   </div>
+                  <EmotionSummary detection={detection} />
                   <p className="text-sm text-muted-foreground">{detection.message}</p>
                 </div>
               ) : (
@@ -175,6 +204,53 @@ export function RecognitionConsole() {
   );
 }
 
+function EmotionOverlay({ detection }: { detection: Detection }) {
+  const meta = emotionMeta[detection.emotion];
+  const Icon = meta.icon;
+
+  return (
+    <div className={`absolute bottom-5 left-5 rounded-lg border px-4 py-3 backdrop-blur-md ${meta.panel}`}>
+      <div className="flex items-center gap-3">
+        <span className="flex h-10 w-10 items-center justify-center rounded-md bg-white/15">
+          <Icon className="h-5 w-5" />
+        </span>
+        <div>
+          <p className="text-xs uppercase text-white/65">Emotion</p>
+          <p className="text-lg font-semibold">
+            {detection.emotion} - {Math.round(detection.emotionConfidence * 100)}%
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EmotionSummary({ detection }: { detection: Detection }) {
+  const meta = emotionMeta[detection.emotion];
+  const Icon = meta.icon;
+
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3 text-sm">
+      <span className="flex items-center gap-2">
+        <Icon className="h-4 w-4" />
+        Facial emotion
+      </span>
+      <Badge tone={meta.badgeTone}>
+        {detection.emotion} - {Math.round(detection.emotionConfidence * 100)}%
+      </Badge>
+    </div>
+  );
+}
+
+function estimateDemoEmotion(): Pick<Detection, "emotion" | "emotionConfidence"> {
+  const emotions: Emotion[] = ["Happy", "Neutral", "Sad"];
+  const emotion = emotions[Math.floor(Math.random() * emotions.length)];
+  return {
+    emotion,
+    emotionConfidence: Number((0.76 + Math.random() * 0.18).toFixed(2))
+  };
+}
+
 async function recognizeWithApi(canvas: HTMLCanvasElement, token: string, sessionId: string): Promise<Detection | null> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
   if (!blob) return null;
@@ -194,6 +270,8 @@ async function recognizeWithApi(canvas: HTMLCanvasElement, token: string, sessio
     id: result.external_id,
     department: result.department,
     confidence: result.confidence,
+    emotion: result.emotion ?? "Neutral",
+    emotionConfidence: result.emotion_confidence ?? 0.72,
     liveness: result.liveness_pass,
     marked: result.marked,
     duplicate: result.duplicate,

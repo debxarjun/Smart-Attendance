@@ -107,6 +107,8 @@ class RecognitionDetection(BaseModel):
     department: str | None = None
     confidence: float
     distance: float | None = None
+    emotion: Literal["Happy", "Neutral", "Sad"] | None = None
+    emotion_confidence: float | None = None
     liveness_pass: bool
     blink_count: int
     marked: bool

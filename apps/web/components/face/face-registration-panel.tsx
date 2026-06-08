@@ -75,7 +75,7 @@ export function FaceRegistrationPanel() {
   const progress = Math.round((samples / requiredSamples) * 100);
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[0.95fr_1.05fr]">
+    <div className="grid gap-5 xl:grid-cols-[430px_minmax(0,1fr)]">
       <Card>
         <CardHeader>
           <div>
@@ -153,14 +153,14 @@ export function FaceRegistrationPanel() {
       </Card>
 
       <Card className="overflow-hidden">
-        <div className="relative aspect-video bg-slate-950">
-          <video ref={videoRef} className="h-full w-full object-cover" muted playsInline />
+        <div className="relative min-h-[420px] bg-slate-950 md:min-h-[540px] xl:min-h-[620px]">
+          <video ref={videoRef} className="absolute inset-0 h-full w-full object-cover" muted playsInline />
           {!streaming && (
             <div className="absolute inset-0 flex items-center justify-center text-sm text-slate-300">
               Camera preview will appear here
             </div>
           )}
-          <div className="pointer-events-none absolute inset-6 rounded-lg border border-teal-300/60" />
+          <div className="pointer-events-none absolute inset-x-[10%] top-[10%] h-[72%] rounded-lg border border-teal-300/70" />
           <div className="pointer-events-none absolute left-8 top-8 rounded-md bg-black/55 px-3 py-2 text-xs text-white">
             Quality gate: one face, sharp frame, good light
           </div>
