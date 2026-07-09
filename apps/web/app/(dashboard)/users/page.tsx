@@ -1,19 +1,25 @@
+"use client";
+
 import { MoreHorizontal, ShieldCheck, UserPlus } from "lucide-react";
+import Link from "next/link";
+import { useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { records } from "@/lib/mock-data";
-
-const users = [
-  { name: "Aarav Mehta", id: "ENG-1024", email: "aarav@attendly.local", department: "Engineering", role: "User", samples: 24, status: "Active" },
-  { name: "Mira Kapoor", id: "DES-441", email: "mira@attendly.local", department: "Design", role: "User", samples: 22, status: "Active" },
-  { name: "Rohan Iyer", id: "OPS-090", email: "rohan@attendly.local", department: "Operations", role: "User", samples: 20, status: "Review" },
-  { name: "Attendly Admin", id: "ADM-0001", email: "admin@attendly.local", department: "Operations", role: "Admin", samples: 0, status: "Active" }
-];
+import { REQUIRED_FACE_SAMPLES, useLiveAttendance } from "@/components/providers/live-attendance-provider";
 
 export default function UsersPage() {
+  const [query, setQuery] = useState("");
+  const { users, readyUsers, attendance } = useLiveAttendance();
+  const adminCount = users.filter((user) => user.role === "Admin").length;
+  const filtered = useMemo(() => {
+    const term = query.toLowerCase();
+    return users.filter((user) => [user.name, user.externalId, user.email, user.department, user.status].join(" ").toLowerCase().includes(term));
+  }, [query, users]);
+  const latest = attendance[0];
+
   return (
     <div className="space-y-6 animate-fade-up">
       <section className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -24,9 +30,11 @@ export default function UsersPage() {
             Manage users, roles, departments, face enrollment progress, and account status.
           </p>
         </div>
-        <Button>
-          <UserPlus className="h-4 w-4" />
-          Add user
+        <Button asChild>
+          <Link href="/registration">
+            <UserPlus className="h-4 w-4" />
+            Add user
+          </Link>
         </Button>
       </section>
 
@@ -34,19 +42,19 @@ export default function UsersPage() {
         <Card>
           <CardContent className="p-5">
             <p className="text-sm text-muted-foreground">Active users</p>
-            <p className="mt-2 text-3xl font-semibold">1,248</p>
+            <p className="mt-2 text-3xl font-semibold">{users.length}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-5">
             <p className="text-sm text-muted-foreground">Face profiles ready</p>
-            <p className="mt-2 text-3xl font-semibold">1,193</p>
+            <p className="mt-2 text-3xl font-semibold">{readyUsers.length}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-5">
             <p className="text-sm text-muted-foreground">Admin accounts</p>
-            <p className="mt-2 text-3xl font-semibold">6</p>
+            <p className="mt-2 text-3xl font-semibold">{adminCount}</p>
           </CardContent>
         </Card>
       </section>
@@ -57,7 +65,7 @@ export default function UsersPage() {
             <CardTitle>Directory</CardTitle>
             <CardDescription>Role-based access, departments, and recognition readiness</CardDescription>
           </div>
-          <Input className="max-w-xs" placeholder="Search users" />
+          <Input value={query} onChange={(event) => setQuery(event.target.value)} className="max-w-xs" placeholder="Search users" />
         </CardHeader>
         <CardContent>
           <div className="overflow-hidden rounded-lg border">
@@ -74,13 +82,13 @@ export default function UsersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {users.map((user) => (
+                {filtered.map((user) => (
                   <tr key={user.id} className="bg-card/30">
                     <td className="px-4 py-3">
                       <p className="font-medium">{user.name}</p>
                       <p className="text-xs text-muted-foreground">{user.email}</p>
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">{user.id}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{user.externalId}</td>
                     <td className="px-4 py-3">{user.department}</td>
                     <td className="px-4 py-3">
                       <Badge tone={user.role === "Admin" ? "info" : "default"}>
@@ -88,7 +96,7 @@ export default function UsersPage() {
                         {user.role}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3">{user.samples}/20+</td>
+                    <td className="px-4 py-3">{user.samples}/{REQUIRED_FACE_SAMPLES}</td>
                     <td className="px-4 py-3">
                       <Badge tone={user.status === "Active" ? "success" : "warning"}>{user.status}</Badge>
                     </td>
@@ -99,12 +107,23 @@ export default function UsersPage() {
                     </td>
                   </tr>
                 ))}
+                {filtered.length === 0 && (
+                  <tr className="bg-card/30">
+                    <td colSpan={7} className="px-4 py-10 text-center text-muted-foreground">
+                      No users yet. Add a person from face registration and capture 3 samples.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
-          <p className="mt-4 text-xs text-muted-foreground">
-            Recent attendance sample: {records[0].name} matched at {records[0].time} with {Math.round(records[0].confidence * 100)}% confidence.
-          </p>
+          {latest ? (
+            <p className="mt-4 text-xs text-muted-foreground">
+              Recent attendance sample: {latest.name} matched at {latest.time} with {Math.round(latest.confidence * 100)}% confidence.
+            </p>
+          ) : (
+            <p className="mt-4 text-xs text-muted-foreground">Recent attendance samples will appear after live recognition runs.</p>
+          )}
         </CardContent>
       </Card>
     </div>

@@ -18,11 +18,15 @@ import {
 } from "recharts";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { attendanceTrend, departmentMix, heatmap } from "@/lib/mock-data";
+import { useLiveAttendance, type LiveAttendanceRecord } from "@/components/providers/live-attendance-provider";
 
 const axisStyle = { fontSize: 12, fill: "hsl(var(--muted-foreground))" };
+const colors = ["#14b8a6", "#6366f1", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4"];
 
 export function AttendanceTrendChart() {
+  const { attendance } = useLiveAttendance();
+  const attendanceTrend = buildTrend(attendance);
+
   return (
     <Card className="h-[360px]">
       <CardHeader>
@@ -62,6 +66,9 @@ export function AttendanceTrendChart() {
 }
 
 export function DepartmentPieChart() {
+  const { attendance, users } = useLiveAttendance();
+  const departmentMix = buildDepartmentMix(attendance, users.map((user) => user.department));
+
   return (
     <Card className="h-[360px]">
       <CardHeader>
@@ -105,6 +112,9 @@ export function DepartmentPieChart() {
 }
 
 export function WeeklyBarChart() {
+  const { attendance } = useLiveAttendance();
+  const attendanceTrend = buildTrend(attendance);
+
   return (
     <Card className="h-[340px]">
       <CardHeader>
@@ -137,6 +147,9 @@ export function WeeklyBarChart() {
 }
 
 export function HeatmapPanel() {
+  const { attendance } = useLiveAttendance();
+  const heatmap = buildHeatmap(attendance);
+
   return (
     <Card>
       <CardHeader>
@@ -173,4 +186,45 @@ export function HeatmapPanel() {
       </CardContent>
     </Card>
   );
+}
+
+function buildTrend(records: LiveAttendanceRecord[]) {
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setDate(date.getDate() - (6 - index));
+    const key = date.toISOString().slice(0, 10);
+    const dayRecords = records.filter((record) => record.date === key);
+    return {
+      label: date.toLocaleDateString(undefined, { month: "short", day: "2-digit" }),
+      present: dayRecords.filter((record) => record.status === "Present").length,
+      late: dayRecords.filter((record) => record.status === "Late").length,
+      absent: 0
+    };
+  });
+}
+
+function buildDepartmentMix(records: LiveAttendanceRecord[], departments: string[]) {
+  const names = Array.from(new Set([...departments, ...records.map((record) => record.department)])).filter(Boolean);
+  if (names.length === 0) {
+    return [{ name: "No live data", value: 1, color: "#94a3b8" }];
+  }
+  return names.map((name, index) => ({
+    name,
+    value: records.filter((record) => record.department === name).length,
+    color: colors[index % colors.length]
+  }));
+}
+
+function buildHeatmap(records: LiveAttendanceRecord[]) {
+  const days = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+  return days.map((day) => {
+    const dayRecords = records.filter((record) => new Date(record.date).toLocaleDateString(undefined, { weekday: "short" }) === day);
+    const total = Math.max(dayRecords.length, 1);
+    return {
+      day,
+      morning: Math.round((dayRecords.filter((record) => Number(record.time.slice(0, 2)) < 12).length / total) * 100),
+      noon: Math.round((dayRecords.filter((record) => Number(record.time.slice(0, 2)) >= 12 && Number(record.time.slice(0, 2)) < 17).length / total) * 100),
+      evening: Math.round((dayRecords.filter((record) => Number(record.time.slice(0, 2)) >= 17).length / total) * 100)
+    };
+  });
 }

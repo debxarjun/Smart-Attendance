@@ -68,7 +68,7 @@ Attendly@2026
 
 ## Core Workflows
 
-- Admins create users and capture 20+ webcam samples from `/registration`.
+- Admins create users and capture 3 webcam samples from `/registration`.
 - The API validates frame quality: one face, acceptable sharpness, and usable brightness.
 - Accepted samples are converted to embeddings and stored against the user.
 - `/recognition` streams webcam frames, verifies liveness, matches against embeddings, and records attendance.

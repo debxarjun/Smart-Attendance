@@ -95,7 +95,7 @@ class FaceSampleResponse(BaseModel):
     sample_id: str
     user_id: str
     progress: int
-    required: int = 20
+    required: int = 3
     ready: bool
     quality: FaceQualityRead
 

@@ -10,20 +10,24 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { records } from "@/lib/mock-data";
-
-const departments = ["All departments", "Engineering", "Design", "Operations", "Sales"];
+import { useLiveAttendance } from "@/components/providers/live-attendance-provider";
 
 export function AttendanceTable() {
   const [query, setQuery] = useState("");
   const [department, setDepartment] = useState("All departments");
   const [sortAsc, setSortAsc] = useState(false);
+  const { attendance, users } = useLiveAttendance();
+
+  const departments = useMemo(
+    () => ["All departments", ...Array.from(new Set([...users.map((user) => user.department), ...attendance.map((record) => record.department)])).filter(Boolean)],
+    [attendance, users]
+  );
 
   const filtered = useMemo(() => {
     const normalized = query.toLowerCase();
-    return records
+    return attendance
       .filter((record) => {
-        const matchesQuery = [record.name, record.id, record.department, record.status]
+        const matchesQuery = [record.name, record.externalId, record.department, record.status, record.emotion ?? ""]
           .join(" ")
           .toLowerCase()
           .includes(normalized);
@@ -34,7 +38,7 @@ export function AttendanceTable() {
         const value = `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`);
         return sortAsc ? value : -value;
       });
-  }, [department, query, sortAsc]);
+  }, [attendance, department, query, sortAsc]);
 
   function exportCsv() {
     const csv = Papa.unparse(filtered);
@@ -120,23 +124,32 @@ export function AttendanceTable() {
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3">Time</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Emotion</th>
                   <th className="px-4 py-3 text-right">Confidence</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {filtered.map((record) => (
-                  <tr key={`${record.id}-${record.date}`} className="bg-card/30">
+                  <tr key={record.id} className="bg-card/30">
                     <td className="px-4 py-3 font-medium">{record.name}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{record.id}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{record.externalId}</td>
                     <td className="px-4 py-3">{record.department}</td>
                     <td className="px-4 py-3 text-muted-foreground">{record.date}</td>
                     <td className="px-4 py-3">{record.time}</td>
                     <td className="px-4 py-3">
                       <Badge tone={record.status === "Late" ? "warning" : "success"}>{record.status}</Badge>
                     </td>
+                    <td className="px-4 py-3 text-muted-foreground">{record.emotion ?? "Not scanned"}</td>
                     <td className="px-4 py-3 text-right">{Math.round(record.confidence * 100)}%</td>
                   </tr>
                 ))}
+                {filtered.length === 0 && (
+                  <tr className="bg-card/30">
+                    <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
+                      No live attendance yet. Register a user, capture 3 samples, then run recognition.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

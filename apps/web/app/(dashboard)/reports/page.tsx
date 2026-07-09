@@ -28,7 +28,7 @@ export default function ReportsPage() {
         <CardContent className="grid gap-4 lg:grid-cols-[1fr_1fr_1fr_auto]">
           <label className="space-y-2 text-sm font-medium">
             <span>Date range</span>
-            <Input defaultValue="2026-05-01 to 2026-05-29" />
+            <Input defaultValue="Live attendance range" />
           </label>
           <label className="space-y-2 text-sm font-medium">
             <span>Department</span>

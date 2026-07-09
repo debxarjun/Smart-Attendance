@@ -1,13 +1,26 @@
+"use client";
+
 import { ActivityFeed } from "@/components/dashboard/activity-feed";
 import { AttendanceTable } from "@/components/dashboard/attendance-table";
 import { AttendanceTrendChart, DepartmentPieChart } from "@/components/dashboard/charts";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { Button } from "@/components/ui/button";
-import { stats } from "@/lib/mock-data";
+import { useLiveAttendance } from "@/components/providers/live-attendance-provider";
 import { Download, Plus, ScanFace } from "lucide-react";
 import Link from "next/link";
 
 export default function DashboardPage() {
+  const { users, readyUsers, todayRecords } = useLiveAttendance();
+  const late = todayRecords.filter((record) => record.status === "Late").length;
+  const attendancePercentage = readyUsers.length > 0 ? (todayRecords.length / readyUsers.length) * 100 : 0;
+  const absent = Math.max(readyUsers.length - todayRecords.length, 0);
+  const stats = [
+    { label: "Registered users", value: String(users.length), delta: `${readyUsers.length} ready for recognition`, tone: "teal" },
+    { label: "Today's attendance", value: String(todayRecords.length), delta: `${attendancePercentage.toFixed(1)}% checked in`, tone: "indigo" },
+    { label: "Late arrivals", value: String(late), delta: "Calculated from 09:15 cutoff", tone: "amber" },
+    { label: "Absent users", value: String(absent), delta: "Ready users not marked today", tone: "rose" }
+  ];
+
   return (
     <div className="space-y-6 animate-fade-up">
       <section className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">

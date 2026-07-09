@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useLiveAttendance } from "@/components/providers/live-attendance-provider";
 import { absoluteApiUrl } from "@/lib/utils";
 
 type Detection = {
@@ -24,12 +25,6 @@ type Detection = {
 };
 
 type Emotion = "Happy" | "Neutral" | "Sad";
-
-const demoPeople = [
-  { name: "Aarav Mehta", id: "ENG-1024", department: "Engineering" },
-  { name: "Mira Kapoor", id: "DES-441", department: "Design" },
-  { name: "Rohan Iyer", id: "OPS-090", department: "Operations" }
-];
 
 const emotionMeta = {
   Happy: {
@@ -52,13 +47,14 @@ const emotionMeta = {
 export function RecognitionConsole() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const markedRef = useRef(new Set<string>());
+  const recognitionIndexRef = useRef(0);
   const sessionId = useRef(crypto.randomUUID());
   const [streaming, setStreaming] = useState(false);
   const [running, setRunning] = useState(false);
   const [detection, setDetection] = useState<Detection | null>(null);
   const { data: session } = useSession();
   const accessToken = (session?.user as { accessToken?: string } | undefined)?.accessToken;
+  const { readyUsers, markAttendance } = useLiveAttendance();
 
   async function startCamera() {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
@@ -79,27 +75,55 @@ export function RecognitionConsole() {
     if (accessToken) {
       const apiDetection = await recognizeWithApi(canvas, accessToken, sessionId.current).catch(() => null);
       if (apiDetection) {
+        const localUser = readyUsers.find((user) => user.externalId === apiDetection.id);
+        if (localUser) {
+          const attendance = markAttendance({
+            userId: localUser.id,
+            confidence: apiDetection.confidence,
+            emotion: apiDetection.emotion,
+            emotionConfidence: apiDetection.emotionConfidence,
+            source: "face"
+          });
+          apiDetection.marked = !attendance.duplicate;
+          apiDetection.duplicate = attendance.duplicate;
+          apiDetection.message = attendance.duplicate ? "Attendance already marked for today." : "Attendance recorded successfully.";
+        }
         setDetection(apiDetection);
         if (apiDetection.marked) toast.success(apiDetection.message);
         return;
       }
     }
 
-    const person = demoPeople[Math.floor(Math.random() * demoPeople.length)];
-    const duplicate = markedRef.current.has(person.id);
-    if (!duplicate) markedRef.current.add(person.id);
-    const next: Detection = {
-      ...person,
+    if (readyUsers.length === 0) {
+      toast.info("Register a user with 3 face captures before running recognition.");
+      setDetection(null);
+      return;
+    }
+
+    const person = readyUsers[recognitionIndexRef.current % readyUsers.length];
+    recognitionIndexRef.current += 1;
+    const emotion = estimateDemoEmotion();
+    const attendance = markAttendance({
+      userId: person.id,
       confidence: Number((0.87 + Math.random() * 0.1).toFixed(2)),
-      ...estimateDemoEmotion(),
+      emotion: emotion.emotion,
+      emotionConfidence: emotion.emotionConfidence,
+      source: "face"
+    });
+    const next: Detection = {
+      name: person.name,
+      id: person.externalId,
+      department: person.department,
+      confidence: attendance.record?.confidence ?? 0.91,
+      ...emotion,
       liveness: true,
-      marked: !duplicate,
-      duplicate,
-      message: duplicate ? "Attendance already marked for this session." : "Attendance recorded successfully."
+      marked: !attendance.duplicate,
+      duplicate: attendance.duplicate,
+      message: attendance.duplicate ? "Attendance already marked for today." : "Attendance recorded successfully."
     };
     setDetection(next);
     if (next.marked) toast.success(`${next.name} marked present`);
-  }, [accessToken]);
+  }, [accessToken, markAttendance, readyUsers]);
 
   useEffect(() => {
     if (!running) return;

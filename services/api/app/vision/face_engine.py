@@ -41,7 +41,7 @@ class EmbeddingResult:
 
 
 class FaceEngine:
-    required_samples = 20
+    required_samples = 3
 
     def __init__(self) -> None:
         self.engine = "face_recognition" if face_recognition is not None else "opencv-fallback"

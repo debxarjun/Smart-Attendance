@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Toaster } from "sonner";
 
+import { LiveAttendanceProvider } from "@/components/providers/live-attendance-provider";
 import { SessionProvider } from "@/components/providers/session-provider";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import "./globals.css";
@@ -15,7 +16,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en" suppressHydrationWarning>
       <body>
         <ThemeProvider>
-          <SessionProvider>{children}</SessionProvider>
+          <SessionProvider>
+            <LiveAttendanceProvider>{children}</LiveAttendanceProvider>
+          </SessionProvider>
           <Toaster richColors position="top-right" />
         </ThemeProvider>
       </body>

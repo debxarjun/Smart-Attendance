@@ -1,15 +1,25 @@
+"use client";
+
 import { AttendanceTrendChart, DepartmentPieChart, HeatmapPanel, WeeklyBarChart } from "@/components/dashboard/charts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-
-const insights = [
-  "Engineering check-ins are strongest between 08:45 and 09:05.",
-  "Operations has a repeat late-arrival cluster on Fridays.",
-  "Design attendance improves by 6.4% when QR backup is enabled.",
-  "Camera B has lower confidence variance after lighting calibration."
-];
+import { useLiveAttendance } from "@/components/providers/live-attendance-provider";
 
 export default function AnalyticsPage() {
+  const { users, attendance, todayRecords } = useLiveAttendance();
+  const late = attendance.filter((record) => record.status === "Late").length;
+  const topDepartment = mostCommon(attendance.map((record) => record.department));
+  const topEmotion = mostCommon(attendance.map((record) => record.emotion).filter(Boolean) as string[]);
+  const insights =
+    attendance.length > 0
+      ? [
+          `${todayRecords.length} attendance record(s) were captured today.`,
+          `${late} late arrival(s) have been detected from live recognition.`,
+          topDepartment ? `${topDepartment} has the highest recognized attendance volume.` : "Department trend will appear after recognition.",
+          topEmotion ? `${topEmotion} is the most common detected facial emotion.` : "Emotion trend will appear after recognition."
+        ]
+      : [`${users.length} user profile(s) registered. Run recognition to generate attendance insights.`];
+
   return (
     <div className="space-y-6 animate-fade-up">
       <section>
@@ -48,4 +58,12 @@ export default function AnalyticsPage() {
       </Card>
     </div>
   );
+}
+
+function mostCommon(values: string[]) {
+  const counts = values.reduce<Record<string, number>>((acc, value) => {
+    acc[value] = (acc[value] ?? 0) + 1;
+    return acc;
+  }, {});
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
 }

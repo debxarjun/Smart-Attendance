@@ -8,9 +8,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { REQUIRED_FACE_SAMPLES, useLiveAttendance } from "@/components/providers/live-attendance-provider";
 import { absoluteApiUrl } from "@/lib/utils";
-
-const requiredSamples = 20;
 
 type Quality = {
   accepted: boolean;
@@ -26,9 +25,15 @@ export function FaceRegistrationPanel() {
   const [capturing, setCapturing] = useState(false);
   const [samples, setSamples] = useState(0);
   const [quality, setQuality] = useState<Quality | null>(null);
-  const [profileId, setProfileId] = useState("");
+  const [form, setForm] = useState({
+    name: "",
+    externalId: "",
+    department: "",
+    email: ""
+  });
   const { data: session } = useSession();
   const accessToken = (session?.user as { accessToken?: string } | undefined)?.accessToken;
+  const { captureFaceSample } = useLiveAttendance();
 
   async function startCamera() {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
@@ -41,6 +46,11 @@ export function FaceRegistrationPanel() {
 
   async function captureSample() {
     if (!videoRef.current || !canvasRef.current) return;
+    if (!form.name.trim() || !form.externalId.trim() || !form.department.trim() || !form.email.trim()) {
+      toast.error("Enter name, ID, department, and email before capturing.");
+      return;
+    }
+
     setCapturing(true);
     const canvas = canvasRef.current;
     canvas.width = videoRef.current.videoWidth;
@@ -56,23 +66,22 @@ export function FaceRegistrationPanel() {
       return;
     }
 
-    if (accessToken && profileId) {
-      await uploadSample(canvas, profileId, accessToken).catch(() => {
+    const capturedUser = captureFaceSample(form);
+
+    if (accessToken && capturedUser.id) {
+      await uploadSample(canvas, capturedUser.id, accessToken).catch(() => {
         toast.warning("API upload failed; keeping the local registration progress for this session.");
       });
     }
 
-    setSamples((value) => {
-      const next = Math.min(value + 1, requiredSamples);
-      if (next === requiredSamples) {
-        toast.success("Face profile is ready for recognition.");
-      }
-      return next;
-    });
+    setSamples(capturedUser.samples);
+    if (capturedUser.samples >= REQUIRED_FACE_SAMPLES) {
+      toast.success(`${capturedUser.name} is ready for live recognition.`);
+    }
     setCapturing(false);
   }
 
-  const progress = Math.round((samples / requiredSamples) * 100);
+  const progress = Math.round((samples / REQUIRED_FACE_SAMPLES) * 100);
 
   return (
     <div className="grid gap-5 xl:grid-cols-[430px_minmax(0,1fr)]">
@@ -80,26 +89,26 @@ export function FaceRegistrationPanel() {
         <CardHeader>
           <div>
             <CardTitle>Face registration</CardTitle>
-            <CardDescription>Capture 20 high-quality samples before enabling automatic attendance</CardDescription>
+            <CardDescription>Capture 3 high-quality samples before enabling automatic attendance</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-3 md:grid-cols-2">
             <label className="space-y-2 text-sm font-medium">
               <span>Full name</span>
-              <Input placeholder="Aarav Mehta" />
+              <Input value={form.name} onChange={(event) => setForm((value) => ({ ...value, name: event.target.value }))} placeholder="Enter full name" />
             </label>
             <label className="space-y-2 text-sm font-medium">
               <span>Student or employee ID</span>
-              <Input value={profileId} onChange={(event) => setProfileId(event.target.value)} placeholder="ENG-1024" />
+              <Input value={form.externalId} onChange={(event) => setForm((value) => ({ ...value, externalId: event.target.value }))} placeholder="Enter ID" />
             </label>
             <label className="space-y-2 text-sm font-medium">
               <span>Department</span>
-              <Input placeholder="Engineering" />
+              <Input value={form.department} onChange={(event) => setForm((value) => ({ ...value, department: event.target.value }))} placeholder="Enter department" />
             </label>
             <label className="space-y-2 text-sm font-medium">
               <span>Email</span>
-              <Input type="email" placeholder="person@institution.edu" />
+              <Input value={form.email} onChange={(event) => setForm((value) => ({ ...value, email: event.target.value }))} type="email" placeholder="person@institution.edu" />
             </label>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -107,11 +116,18 @@ export function FaceRegistrationPanel() {
               <Camera className="h-4 w-4" />
               {streaming ? "Camera active" : "Start camera"}
             </Button>
-            <Button variant="accent" onClick={captureSample} disabled={!streaming || capturing || samples >= requiredSamples}>
+            <Button variant="accent" onClick={captureSample} disabled={!streaming || capturing || samples >= REQUIRED_FACE_SAMPLES}>
               {capturing ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4" />}
               Capture sample
             </Button>
-            <Button variant="outline" onClick={() => setSamples(0)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSamples(0);
+                setQuality(null);
+                setForm({ name: "", externalId: "", department: "", email: "" });
+              }}
+            >
               <UserPlus className="h-4 w-4" />
               New profile
             </Button>
@@ -120,7 +136,7 @@ export function FaceRegistrationPanel() {
           <div>
             <div className="mb-2 flex items-center justify-between text-sm">
               <span className="text-muted-foreground">Registration progress</span>
-              <span className="font-medium">{samples}/{requiredSamples}</span>
+              <span className="font-medium">{samples}/{REQUIRED_FACE_SAMPLES}</span>
             </div>
             <div className="h-2 rounded-full bg-muted">
               <div className="h-2 rounded-full bg-accent transition-all" style={{ width: `${progress}%` }} />
@@ -128,7 +144,7 @@ export function FaceRegistrationPanel() {
           </div>
 
           <div className="grid grid-cols-10 gap-1.5">
-            {Array.from({ length: requiredSamples }, (_, index) => (
+            {Array.from({ length: REQUIRED_FACE_SAMPLES }, (_, index) => (
               <span
                 key={index}
                 className={`h-2 rounded-full ${index < samples ? "bg-accent" : "bg-muted"}`}

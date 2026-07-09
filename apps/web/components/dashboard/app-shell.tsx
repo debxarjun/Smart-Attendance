@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 import {
   Activity,
   BarChart3,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { ThemeToggle } from "@/components/dashboard/theme-toggle";
+import { relativeTime, useLiveAttendance } from "@/components/providers/live-attendance-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +38,9 @@ const navItems = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const [openPanel, setOpenPanel] = useState<"activity" | "notifications" | null>(null);
+  const { activities, notifications, markNotificationsRead } = useLiveAttendance();
+  const unreadCount = notifications.filter((notification) => !notification.read).length;
 
   return (
     <div className="min-h-screen">
@@ -86,7 +91,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <main className="lg:pl-72">
         <header className="sticky top-0 z-20 border-b bg-background/78 backdrop-blur-xl">
-          <div className="flex h-16 items-center gap-3 px-4 md:px-6">
+          <div className="relative flex h-16 items-center gap-3 px-4 md:px-6">
             <div className="flex items-center gap-2 lg:hidden">
               <ShieldCheck className="h-5 w-5" />
               <span className="font-semibold">Attendly</span>
@@ -95,11 +100,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input className="pl-9" placeholder="Search users, IDs, departments" />
             </div>
-            <Button variant="outline" size="icon" title="Activity monitor">
+            <Button
+              variant="outline"
+              size="icon"
+              title="Activity monitor"
+              onClick={() => setOpenPanel((panel) => (panel === "activity" ? null : "activity"))}
+            >
               <Activity className="h-4 w-4" />
             </Button>
-            <Button variant="outline" size="icon" title="Notifications">
+            <Button
+              variant="outline"
+              size="icon"
+              title="Notifications"
+              className="relative"
+              onClick={() => setOpenPanel((panel) => (panel === "notifications" ? null : "notifications"))}
+            >
               <Bell className="h-4 w-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground">
+                  {unreadCount}
+                </span>
+              )}
             </Button>
             <ThemeToggle />
             <Link href="/profile" className="flex h-10 w-10 items-center justify-center rounded-md bg-muted" title="Profile">
@@ -108,6 +129,57 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Button variant="ghost" size="icon" title="Settings">
               <Settings className="h-4 w-4" />
             </Button>
+            {openPanel === "activity" && (
+              <div className="absolute right-16 top-14 z-40 w-[min(380px,calc(100vw-2rem))] rounded-lg border bg-card p-4 shadow-soft">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold">Activity monitor</p>
+                    <p className="text-xs text-muted-foreground">Live site events</p>
+                  </div>
+                  <Badge tone="info">{activities.length}</Badge>
+                </div>
+                <div className="max-h-80 space-y-3 overflow-y-auto">
+                  {activities.slice(0, 8).map((item) => (
+                    <div key={item.id} className="rounded-md border bg-muted/30 p-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-sm font-medium">{item.action}</p>
+                        <span className="text-xs text-muted-foreground">{relativeTime(item.createdAt)}</span>
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {item.name} - {item.meta}
+                      </p>
+                    </div>
+                  ))}
+                  {activities.length === 0 && <p className="text-sm text-muted-foreground">No live activity yet.</p>}
+                </div>
+              </div>
+            )}
+            {openPanel === "notifications" && (
+              <div className="absolute right-16 top-14 z-40 w-[min(380px,calc(100vw-2rem))] rounded-lg border bg-card p-4 shadow-soft">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold">Notifications</p>
+                    <p className="text-xs text-muted-foreground">Operational alerts</p>
+                  </div>
+                  <Button variant="ghost" size="sm" onClick={markNotificationsRead}>
+                    Mark read
+                  </Button>
+                </div>
+                <div className="max-h-80 space-y-3 overflow-y-auto">
+                  {notifications.slice(0, 8).map((item) => (
+                    <div key={item.id} className="rounded-md border bg-muted/30 p-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-sm font-medium">{item.title}</p>
+                        <Badge tone={item.tone}>{item.read ? "Read" : "New"}</Badge>
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">{item.body}</p>
+                      <p className="mt-2 text-xs text-muted-foreground">{relativeTime(item.createdAt)}</p>
+                    </div>
+                  ))}
+                  {notifications.length === 0 && <p className="text-sm text-muted-foreground">No notifications yet.</p>}
+                </div>
+              </div>
+            )}
           </div>
         </header>
         <div className="px-4 py-6 md:px-6 lg:px-8">{children}</div>
