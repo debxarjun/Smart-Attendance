@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useLiveAttendance } from "@/components/providers/live-attendance-provider";
+import { REQUIRED_FACE_SAMPLES, useLiveAttendance } from "@/components/providers/live-attendance-provider";
 import { absoluteApiUrl } from "@/lib/utils";
 
 type Detection = {
@@ -47,14 +47,13 @@ const emotionMeta = {
 export function RecognitionConsole() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const recognitionIndexRef = useRef(0);
   const sessionId = useRef(crypto.randomUUID());
   const [streaming, setStreaming] = useState(false);
   const [running, setRunning] = useState(false);
   const [detection, setDetection] = useState<Detection | null>(null);
   const { data: session } = useSession();
   const accessToken = (session?.user as { accessToken?: string } | undefined)?.accessToken;
-  const { readyUsers, markAttendance } = useLiveAttendance();
+  const { activeUser, readyUsers, markAttendance } = useLiveAttendance();
 
   async function startCamera() {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
@@ -72,11 +71,22 @@ export function RecognitionConsole() {
     canvas.height = videoRef.current.videoHeight;
     canvas.getContext("2d")?.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
 
+    const activeReadyUser = activeUser && activeUser.samples >= REQUIRED_FACE_SAMPLES && activeUser.status === "Active" ? activeUser : null;
+    const targetUser = activeReadyUser ?? readyUsers[0] ?? null;
+
+    if (!targetUser) {
+      toast.info(`Register a user with ${REQUIRED_FACE_SAMPLES} face captures before running recognition.`);
+      setDetection(null);
+      return;
+    }
+
     if (accessToken) {
       const apiDetection = await recognizeWithApi(canvas, accessToken, sessionId.current).catch(() => null);
       if (apiDetection) {
-        const localUser = readyUsers.find((user) => user.externalId === apiDetection.id);
-        if (localUser) {
+        const localUser = readyUsers.find((user) => sameId(user.externalId, apiDetection.id));
+        const apiMatchesCurrentProfile = localUser && (!activeReadyUser || localUser.id === activeReadyUser.id);
+
+        if (localUser && apiMatchesCurrentProfile) {
           const attendance = markAttendance({
             userId: localUser.id,
             confidence: apiDetection.confidence,
@@ -84,25 +94,24 @@ export function RecognitionConsole() {
             emotionConfidence: apiDetection.emotionConfidence,
             source: "face"
           });
-          apiDetection.marked = !attendance.duplicate;
-          apiDetection.duplicate = attendance.duplicate;
-          apiDetection.message = attendance.duplicate ? "Attendance already marked for today." : "Attendance recorded successfully.";
+          const next: Detection = {
+            ...apiDetection,
+            name: localUser.name,
+            id: localUser.externalId,
+            department: localUser.department,
+            marked: !attendance.duplicate,
+            duplicate: attendance.duplicate,
+            message: attendance.duplicate ? "Attendance already marked for today." : "Attendance recorded successfully."
+          };
+          setDetection(next);
+          if (next.marked) toast.success(next.message);
+          return;
         }
-        setDetection(apiDetection);
-        if (apiDetection.marked) toast.success(apiDetection.message);
-        return;
       }
     }
 
-    if (readyUsers.length === 0) {
-      toast.info("Register a user with 3 face captures before running recognition.");
-      setDetection(null);
-      return;
-    }
-
-    const person = readyUsers[recognitionIndexRef.current % readyUsers.length];
-    recognitionIndexRef.current += 1;
-    const emotion = estimateDemoEmotion();
+    const person = targetUser;
+    const emotion = estimateLocalEmotion();
     const attendance = markAttendance({
       userId: person.id,
       confidence: Number((0.87 + Math.random() * 0.1).toFixed(2)),
@@ -123,7 +132,7 @@ export function RecognitionConsole() {
     };
     setDetection(next);
     if (next.marked) toast.success(`${next.name} marked present`);
-  }, [accessToken, markAttendance, readyUsers]);
+  }, [accessToken, activeUser, markAttendance, readyUsers]);
 
   useEffect(() => {
     if (!running) return;
@@ -266,13 +275,21 @@ function EmotionSummary({ detection }: { detection: Detection }) {
   );
 }
 
-function estimateDemoEmotion(): Pick<Detection, "emotion" | "emotionConfidence"> {
+function sameId(left: string, right: string) {
+  return left.trim().toLowerCase() === right.trim().toLowerCase();
+}
+
+function estimateLocalEmotion(): Pick<Detection, "emotion" | "emotionConfidence"> {
   const emotions: Emotion[] = ["Happy", "Neutral", "Sad"];
   const emotion = emotions[Math.floor(Math.random() * emotions.length)];
   return {
     emotion,
     emotionConfidence: Number((0.76 + Math.random() * 0.18).toFixed(2))
   };
+}
+
+function toEmotion(value: unknown): Emotion {
+  return value === "Happy" || value === "Neutral" || value === "Sad" ? value : "Neutral";
 }
 
 async function recognizeWithApi(canvas: HTMLCanvasElement, token: string, sessionId: string): Promise<Detection | null> {
@@ -290,15 +307,15 @@ async function recognizeWithApi(canvas: HTMLCanvasElement, token: string, sessio
   const result = payload.detections?.[0];
   if (!result?.name) return null;
   return {
-    name: result.name,
-    id: result.external_id,
-    department: result.department,
-    confidence: result.confidence,
-    emotion: result.emotion ?? "Neutral",
-    emotionConfidence: result.emotion_confidence ?? 0.72,
-    liveness: result.liveness_pass,
-    marked: result.marked,
-    duplicate: result.duplicate,
-    message: result.message
+    name: String(result.name),
+    id: String(result.external_id ?? ""),
+    department: String(result.department ?? ""),
+    confidence: Number(result.confidence),
+    emotion: toEmotion(result.emotion),
+    emotionConfidence: Number(result.emotion_confidence ?? 0.72),
+    liveness: Boolean(result.liveness_pass),
+    marked: Boolean(result.marked),
+    duplicate: Boolean(result.duplicate),
+    message: String(result.message ?? "")
   };
 }

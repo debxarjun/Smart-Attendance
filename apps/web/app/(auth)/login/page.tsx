@@ -42,11 +42,11 @@ export default function LoginPage() {
               <form onSubmit={onSubmit} className="space-y-4">
                 <label className="block space-y-2 text-sm font-medium">
                   <span>Email</span>
-                  <Input name="email" type="email" defaultValue="admin@attendly.local" required />
+                  <Input name="email" type="email" placeholder="you@institution.edu" required />
                 </label>
                 <label className="block space-y-2 text-sm font-medium">
                   <span>Password</span>
-                  <Input name="password" type="password" defaultValue="Attendly@2026" required />
+                  <Input name="password" type="password" placeholder="Enter your password" required />
                 </label>
                 <Button className="w-full" type="submit" disabled={loading}>
                   {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}

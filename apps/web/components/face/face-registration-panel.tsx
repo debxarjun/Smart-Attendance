@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { REQUIRED_FACE_SAMPLES, useLiveAttendance } from "@/components/providers/live-attendance-provider";
+import { createUser, listUsers } from "@/lib/api";
 import { absoluteApiUrl } from "@/lib/utils";
 
 type Quality = {
@@ -18,14 +19,22 @@ type Quality = {
   reason: string;
 };
 
+type RegistrationForm = {
+  name: string;
+  externalId: string;
+  department: string;
+  email: string;
+};
+
 export function FaceRegistrationPanel() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const apiUserIdsRef = useRef<Record<string, string>>({});
   const [streaming, setStreaming] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [samples, setSamples] = useState(0);
   const [quality, setQuality] = useState<Quality | null>(null);
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<RegistrationForm>({
     name: "",
     externalId: "",
     department: "",
@@ -66,10 +75,19 @@ export function FaceRegistrationPanel() {
       return;
     }
 
-    const capturedUser = captureFaceSample(form);
+    let apiUserId: string | undefined;
+    if (accessToken) {
+      try {
+        apiUserId = await ensureApiUser(form, accessToken, apiUserIdsRef.current);
+      } catch {
+        toast.warning("Backend profile sync failed; keeping live local registration active.");
+      }
+    }
 
-    if (accessToken && capturedUser.id) {
-      await uploadSample(canvas, capturedUser.id, accessToken).catch(() => {
+    const capturedUser = captureFaceSample({ ...form, apiUserId });
+
+    if (accessToken && apiUserId) {
+      await uploadSample(canvas, apiUserId, accessToken).catch(() => {
         toast.warning("API upload failed; keeping the local registration progress for this session.");
       });
     }
@@ -210,9 +228,55 @@ async function uploadSample(canvas: HTMLCanvasElement, userId: string, token: st
   if (!blob) return;
   const formData = new FormData();
   formData.append("image", blob, "sample.jpg");
-  await fetch(`${absoluteApiUrl("/api/faces/samples")}?user_id=${encodeURIComponent(userId)}`, {
+  const response = await fetch(`${absoluteApiUrl("/api/faces/samples")}?user_id=${encodeURIComponent(userId)}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
     body: formData
   });
+  if (!response.ok) {
+    throw new Error("Face sample upload failed");
+  }
+}
+
+async function ensureApiUser(input: RegistrationForm, token: string, cache: Record<string, string>) {
+  const externalId = input.externalId.trim();
+  const cacheKey = externalId.toLowerCase();
+  if (cache[cacheKey]) return cache[cacheKey];
+
+  const users = await listUsers(token, externalId);
+  const existing = users.find((user) => user.externalId.trim().toLowerCase() === cacheKey);
+  if (existing) {
+    cache[cacheKey] = existing.id;
+    return existing.id;
+  }
+
+  try {
+    const created = await createUser(
+      {
+        name: input.name.trim(),
+        email: input.email.trim(),
+        externalId,
+        department: input.department.trim(),
+        password: temporaryEnrollmentPassword(externalId),
+        role: "USER",
+        title: "Registered user"
+      },
+      token
+    );
+    cache[cacheKey] = created.id;
+    return created.id;
+  } catch (error) {
+    const retryUsers = await listUsers(token, externalId);
+    const retryMatch = retryUsers.find((user) => user.externalId.trim().toLowerCase() === cacheKey);
+    if (retryMatch) {
+      cache[cacheKey] = retryMatch.id;
+      return retryMatch.id;
+    }
+    throw error;
+  }
+}
+
+function temporaryEnrollmentPassword(externalId: string) {
+  const suffix = externalId.replace(/[^a-zA-Z0-9]/g, "").slice(-8) || crypto.randomUUID().slice(0, 8);
+  return `Attendly@${suffix}#2026`;
 }

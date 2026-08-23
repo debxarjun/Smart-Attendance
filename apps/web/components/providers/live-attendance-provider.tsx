@@ -6,6 +6,7 @@ export const REQUIRED_FACE_SAMPLES = 3;
 
 export type LiveUser = {
   id: string;
+  apiUserId?: string;
   name: string;
   externalId: string;
   email: string;
@@ -53,6 +54,7 @@ export type LiveNotification = {
 };
 
 type LiveState = {
+  activeUserId: string | null;
   users: LiveUser[];
   attendance: LiveAttendanceRecord[];
   activities: LiveActivity[];
@@ -64,6 +66,7 @@ type RegisterInput = {
   externalId: string;
   department: string;
   email: string;
+  apiUserId?: string;
   title?: string;
   phone?: string;
 };
@@ -77,6 +80,7 @@ type MarkAttendanceInput = {
 };
 
 type LiveAttendanceContextValue = LiveState & {
+  activeUser: LiveUser | null;
   readyUsers: LiveUser[];
   todayRecords: LiveAttendanceRecord[];
   registerOrUpdateUser: (input: RegisterInput) => LiveUser;
@@ -86,9 +90,10 @@ type LiveAttendanceContextValue = LiveState & {
   resetLiveData: () => void;
 };
 
-const storageKey = "attendly-live-state-v1";
+const storageKey = "attendly-live-state-v3";
 
 const emptyState: LiveState = {
+  activeUserId: null,
   users: [],
   attendance: [],
   activities: [],
@@ -103,9 +108,11 @@ export function LiveAttendanceProvider({ children }: { children: React.ReactNode
 
   useEffect(() => {
     const stored = window.localStorage.getItem(storageKey);
+    window.localStorage.removeItem("attendly-live-state-v1");
+    window.localStorage.removeItem("attendly-live-state-v2");
     if (stored) {
       try {
-        setState(JSON.parse(stored) as LiveState);
+        setState(normalizeState(JSON.parse(stored)));
       } catch {
         setState(emptyState);
       }
@@ -122,10 +129,12 @@ export function LiveAttendanceProvider({ children }: { children: React.ReactNode
   const value = useMemo<LiveAttendanceContextValue>(() => {
     const today = todayKey();
     const readyUsers = state.users.filter((user) => user.samples >= REQUIRED_FACE_SAMPLES && user.status === "Active");
+    const activeUser = state.users.find((user) => user.id === state.activeUserId) ?? readyUsers[0] ?? null;
     const todayRecords = state.attendance.filter((record) => record.date === today);
 
     return {
       ...state,
+      activeUser,
       readyUsers,
       todayRecords,
       registerOrUpdateUser(input) {
@@ -134,24 +143,28 @@ export function LiveAttendanceProvider({ children }: { children: React.ReactNode
           const now = new Date().toISOString();
           const existing = current.users.find((user) => user.externalId.toLowerCase() === input.externalId.trim().toLowerCase());
           if (existing) {
-            resultUser = {
+            const updatedUser: LiveUser = {
               ...existing,
               name: input.name.trim(),
+              apiUserId: input.apiUserId ?? existing.apiUserId,
               email: input.email.trim(),
               department: input.department.trim(),
               title: input.title?.trim(),
               phone: input.phone?.trim(),
               updatedAt: now
             };
+            resultUser = updatedUser;
             return {
               ...current,
-              users: current.users.map((user) => (user.id === existing.id ? resultUser as LiveUser : user))
+              activeUserId: updatedUser.id,
+              users: [updatedUser, ...current.users.filter((user) => user.id !== existing.id)]
             };
           }
 
-          resultUser = {
+          const createdUser: LiveUser = {
             id: crypto.randomUUID(),
             name: input.name.trim(),
+            apiUserId: input.apiUserId,
             externalId: input.externalId.trim(),
             email: input.email.trim(),
             department: input.department.trim(),
@@ -163,16 +176,18 @@ export function LiveAttendanceProvider({ children }: { children: React.ReactNode
             createdAt: now,
             updatedAt: now
           };
+          resultUser = createdUser;
 
           return {
             ...current,
-            users: [resultUser as LiveUser, ...current.users],
+            activeUserId: createdUser.id,
+            users: [createdUser, ...current.users],
             activities: [
-              makeActivity(resultUser.name, "User profile created", `${resultUser.externalId} in ${resultUser.department}`),
+              makeActivity(createdUser.name, "User profile created", `${createdUser.externalId} in ${createdUser.department}`),
               ...current.activities
             ],
             notifications: [
-              makeNotification("New user registered", `${resultUser.name} is ready for face sample capture.`, "info"),
+              makeNotification("New user registered", `${createdUser.name} is ready for face sample capture.`, "info"),
               ...current.notifications
             ]
           };
@@ -193,6 +208,7 @@ export function LiveAttendanceProvider({ children }: { children: React.ReactNode
             ({
               id: crypto.randomUUID(),
               name: input.name.trim(),
+              apiUserId: input.apiUserId,
               externalId: input.externalId.trim(),
               email: input.email.trim(),
               department: input.department.trim(),
@@ -207,9 +223,10 @@ export function LiveAttendanceProvider({ children }: { children: React.ReactNode
 
           const nextSamples = Math.min(baseUser.samples + 1, REQUIRED_FACE_SAMPLES);
           const becameActive = baseUser.samples < REQUIRED_FACE_SAMPLES && nextSamples >= REQUIRED_FACE_SAMPLES;
-          capturedUser = {
+          const updatedUser: LiveUser = {
             ...baseUser,
             name: input.name.trim(),
+            apiUserId: input.apiUserId ?? baseUser.apiUserId,
             email: input.email.trim(),
             department: input.department.trim(),
             title: input.title?.trim() || baseUser.title,
@@ -218,19 +235,19 @@ export function LiveAttendanceProvider({ children }: { children: React.ReactNode
             status: becameActive || nextSamples >= REQUIRED_FACE_SAMPLES ? "Active" : "Enrolling",
             updatedAt: now
           };
+          capturedUser = updatedUser;
 
-          const users = existing
-            ? current.users.map((user) => (user.id === baseUser.id ? capturedUser as LiveUser : user))
-            : [capturedUser as LiveUser, ...current.users];
+          const users = [updatedUser, ...current.users.filter((user) => user.id !== baseUser.id)];
 
           return {
             ...current,
+            activeUserId: updatedUser.id,
             users,
             activities: [
               makeActivity(
-                capturedUser.name,
+                updatedUser.name,
                 becameActive ? "Face profile activated" : "Face sample captured",
-                `${capturedUser.samples}/${REQUIRED_FACE_SAMPLES} samples`
+                `${updatedUser.samples}/${REQUIRED_FACE_SAMPLES} samples`
               ),
               ...current.activities
             ],
@@ -238,8 +255,8 @@ export function LiveAttendanceProvider({ children }: { children: React.ReactNode
               makeNotification(
                 becameActive ? "Face profile ready" : "Face sample captured",
                 becameActive
-                  ? `${capturedUser.name} can now be recognized for attendance.`
-                  : `${capturedUser.name} needs ${REQUIRED_FACE_SAMPLES - capturedUser.samples} more capture(s).`,
+                  ? `${updatedUser.name} can now be recognized for attendance.`
+                  : `${updatedUser.name} needs ${REQUIRED_FACE_SAMPLES - updatedUser.samples} more capture(s).`,
                 becameActive ? "success" : "info"
               ),
               ...current.notifications
@@ -295,6 +312,7 @@ export function LiveAttendanceProvider({ children }: { children: React.ReactNode
           result = { record, duplicate: false, user };
           return {
             ...current,
+            activeUserId: user.id,
             attendance: [record, ...current.attendance],
             activities: [
               makeActivity(user.name, "Attendance marked", `${record.externalId} at ${record.time} with ${Math.round(record.confidence * 100)}% confidence`),
@@ -337,7 +355,10 @@ export function todayKey() {
 }
 
 export function formatDate(date: Date) {
-  return date.toISOString().slice(0, 10);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 export function formatTime(date: Date) {
@@ -352,6 +373,18 @@ export function relativeTime(iso: string) {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} hr ago`;
   return `${Math.floor(hours / 24)} day ago`;
+}
+
+function normalizeState(value: unknown): LiveState {
+  if (!value || typeof value !== "object") return emptyState;
+  const candidate = value as Partial<LiveState>;
+  return {
+    activeUserId: typeof candidate.activeUserId === "string" ? candidate.activeUserId : null,
+    users: Array.isArray(candidate.users) ? candidate.users : [],
+    attendance: Array.isArray(candidate.attendance) ? candidate.attendance : [],
+    activities: Array.isArray(candidate.activities) ? candidate.activities : [],
+    notifications: Array.isArray(candidate.notifications) ? candidate.notifications : []
+  };
 }
 
 function makeActivity(name: string, action: string, meta: string): LiveActivity {
