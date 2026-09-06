@@ -1,6 +1,6 @@
-# Attendly Smart Attendance
+# VisageTrack - Smart Attendance
 
-Attendly is a full-stack smart attendance system with real-time face recognition, blink-based liveness checks, attendance de-duplication, analytics, exports, and a modern SaaS dashboard.
+VisageTrack is a full-stack smart attendance system with real-time face recognition, blink-based liveness checks, attendance de-duplication, analytics, exports, and a modern SaaS dashboard.
 
 ## Stack
 
