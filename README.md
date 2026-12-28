@@ -7,7 +7,7 @@ VisageTrack is a face-recognition attendance system with blink-based liveness ch
 - **Web app:** Next.js 15, TypeScript, Tailwind CSS, NextAuth credentials
 - **API:** FastAPI, SQLAlchemy, PostgreSQL
 - **Vision:** OpenCV, MediaPipe, and face-recognition
-- **Deployment:** Next.js dashboard on Vercel; Python API on a container host such as Render
+- **Deployment:** Vercel multi-service project (Next.js web service + private Python container API)
 
 ## Repository layout
 
@@ -15,60 +15,58 @@ VisageTrack is a face-recognition attendance system with blink-based liveness ch
 - `services/api` — FastAPI authentication, attendance, and computer-vision service
 - `prisma/schema.prisma` — database schema reference
 - `docker-compose.yml` — local PostgreSQL, API, and web app
+- `vercel.json` — Vercel Services definitions, private service binding, and public routing
 
-## Deploy the dashboard to Vercel
+## Deploy on Vercel
 
-This repository contains two applications. Import **the frontend app** as the Vercel project:
+This repository is configured as one Vercel project with two services. Import the repository with the **Services** preset and keep the root directory at `./`.
 
-1. In Vercel, import `debxarjun/Smart-Attendance`.
-2. If Vercel lists multiple applications, choose **frontend** and select **Import single project**. Do not choose the `Services` preset or import the Python API as the frontend.
-3. Set the project **Root Directory** to `apps/web`. Keep the detected Next.js framework and build settings.
-4. Add these environment variables in Vercel for Production and Preview:
+The service layout is:
 
-   | Variable | Value |
-   | --- | --- |
-   | `NEXT_PUBLIC_API_URL` | Public API origin, for example `https://your-api.example.com` (no trailing slash and no `/api`) |
-   | `NEXTAUTH_URL` | Your Vercel site URL, for example `https://your-project.vercel.app` |
-   | `NEXTAUTH_SECRET` | A long random secret, for example output from `openssl rand -base64 32` |
+- `web` — public Next.js service. All public site routes go to this service.
+- `api` — private FastAPI container service. It receives no direct public traffic.
+- `web` calls `api` through Vercel's `ATTENDANCE_API_URL` service binding. Browser requests use the same-origin `/api/backend/*` Next.js route, which forwards to the private service.
 
-5. Deploy or redeploy after adding the variables.
+After importing, refresh the Services configuration if Vercel still shows the repository's earlier setup. Confirm it detects both `web` and `api` from the root `vercel.json`.
 
-The dashboard can build without an API URL, but sign-in and live recognition stay unavailable until `NEXT_PUBLIC_API_URL` points to a reachable API. The production frontend no longer sends requests to `localhost`.
+Configure environment variables before the first production deployment:
 
-## Deploy the API
+### Web service
 
-The face-recognition service uses native Python packages, so deploy `services/api` as a Docker web service on a Python container host. The repository includes `services/api/Dockerfile`.
+| Variable | Value |
+| --- | --- |
+| `NEXT_PUBLIC_API_URL` | `/api/backend` |
+| `NEXTAUTH_SECRET` | A unique random secret |
+| `NEXTAUTH_URL` | The Vercel deployment URL, such as `https://your-project.vercel.app` |
 
-Create a managed PostgreSQL database and configure these API service variables:
+### API service
 
-- `ENVIRONMENT=production`
-- `DATABASE_URL` — the managed PostgreSQL connection string
-- `JWT_SECRET` — a long random secret, different from `NEXTAUTH_SECRET`
-- `CORS_ORIGINS` — your exact Vercel site origin, such as `https://your-project.vercel.app`; add comma-separated origins if you use a custom domain
-- `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` — set these before the first API startup to create the first admin account
+| Variable | Value |
+| --- | --- |
+| `ENVIRONMENT` | `production` |
+| `DATABASE_URL` | Connection string for a managed PostgreSQL database |
+| `JWT_SECRET` | A unique random secret different from `NEXTAUTH_SECRET` |
+| `SEED_ADMIN_EMAIL` | Email for the initial administrator |
+| `SEED_ADMIN_PASSWORD` | A strong password for the initial administrator |
+| `PORT` | `8000` |
 
-The API creates its database tables on startup. It seeds an admin only when the database has no users. Production no longer falls back to the public demo password. After the API is live, set `NEXT_PUBLIC_API_URL` in Vercel to the API's public origin and redeploy the frontend.
+Do not create an `ATTENDANCE_API_URL` environment variable yourself. Vercel injects it from the service binding in `vercel.json`. The API remains private; do not add a public rewrite to it. The browser proxy route is part of the web service.
 
-Check API availability at `https://your-api.example.com/api/health`. Camera access requires HTTPS, which Vercel provides for the dashboard.
+A managed PostgreSQL database is required because Vercel container filesystems are not durable storage. The API creates its tables on startup and creates the initial admin only when the database has no users. Production does not use the public demo password. Keep the database URL and both application secrets private.
 
 ## Run locally
 
 1. Copy `.env.example` to `.env`.
 2. Start PostgreSQL:
-
    ```bash
    docker compose up postgres
    ```
-
 3. Install Node packages and start the API:
-
    ```bash
    npm install
    npm run dev:api
    ```
-
-4. In a second terminal, start the web app:
-
+4. In another terminal, start the web app:
    ```bash
    npm run dev:web
    ```
