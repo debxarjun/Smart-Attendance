@@ -16,6 +16,8 @@ export function AttendanceTable() {
   const [query, setQuery] = useState("");
   const [department, setDepartment] = useState("All departments");
   const [sortAsc, setSortAsc] = useState(false);
+  const [fromDate, setFromDate] = useState(currentMonthStart);
+  const [toDate, setToDate] = useState(todayDate);
   const { attendance, users } = useLiveAttendance();
 
   const departments = useMemo(
@@ -32,13 +34,24 @@ export function AttendanceTable() {
           .toLowerCase()
           .includes(normalized);
         const matchesDepartment = department === "All departments" || record.department === department;
-        return matchesQuery && matchesDepartment;
+        const matchesDate = (!fromDate || record.date >= fromDate) && (!toDate || record.date <= toDate);
+        return matchesQuery && matchesDepartment && matchesDate;
       })
       .sort((a, b) => {
         const value = `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`);
         return sortAsc ? value : -value;
       });
-  }, [attendance, department, query, sortAsc]);
+  }, [attendance, department, fromDate, query, sortAsc, toDate]);
+
+  function updateFromDate(value: string) {
+    setFromDate(value);
+    if (value && toDate && value > toDate) setToDate(value);
+  }
+
+  function updateToDate(value: string) {
+    setToDate(value);
+    if (value && fromDate && value < fromDate) setFromDate(value);
+  }
 
   function exportCsv() {
     const csv = Papa.unparse(filtered);
@@ -90,7 +103,7 @@ export function AttendanceTable() {
         </div>
       </CardHeader>
       <CardContent>
-        <div className="mb-4 grid gap-3 lg:grid-cols-[1fr_190px_190px_auto]">
+        <div className="mb-4 grid gap-3 xl:grid-cols-[minmax(240px,1fr)_190px_minmax(320px,360px)_auto]">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, ID, status" className="pl-9" />
@@ -104,10 +117,44 @@ export function AttendanceTable() {
               <option key={item}>{item}</option>
             ))}
           </select>
-          <Button variant="outline" className="justify-start">
-            <Calendar className="h-4 w-4" />
-            May 1 - May 29
-          </Button>
+          <div className="flex min-w-0 items-center gap-2 rounded-md border bg-background/70 px-3 py-1.5">
+            <Calendar className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <label className="min-w-0 flex-1">
+              <span className="block text-[10px] font-medium uppercase tracking-wide text-muted-foreground">From</span>
+              <Input
+                aria-label="Attendance start date"
+                type="date"
+                value={fromDate}
+                onChange={(event) => updateFromDate(event.target.value)}
+                className="h-7 border-0 bg-transparent px-0 py-0 shadow-none"
+              />
+            </label>
+            <span className="text-muted-foreground" aria-hidden="true">–</span>
+            <label className="min-w-0 flex-1">
+              <span className="block text-[10px] font-medium uppercase tracking-wide text-muted-foreground">To</span>
+              <Input
+                aria-label="Attendance end date"
+                type="date"
+                value={toDate}
+                onChange={(event) => updateToDate(event.target.value)}
+                className="h-7 border-0 bg-transparent px-0 py-0 shadow-none"
+              />
+            </label>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="shrink-0 px-2"
+              onClick={() => {
+                setFromDate(currentMonthStart());
+                setToDate(todayDate());
+              }}
+              title="Reset date range to this month"
+              aria-label="Reset date range to this month"
+            >
+              Reset
+            </Button>
+          </div>
           <Button variant="outline" size="icon" onClick={() => setSortAsc((value) => !value)} title="Sort by time">
             <ArrowUpDown className="h-4 w-4" />
           </Button>
@@ -146,7 +193,9 @@ export function AttendanceTable() {
                 {filtered.length === 0 && (
                   <tr className="bg-card/30">
                     <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
-                      No live attendance yet. Register a user, capture 3 samples, then run recognition.
+                      {attendance.length === 0
+                        ? "No live attendance yet. Register a user, capture 3 samples, then run recognition."
+                        : "No records match these dates and filters. Try widening the date range or clearing a filter."}
                     </td>
                   </tr>
                 )}
@@ -159,6 +208,22 @@ export function AttendanceTable() {
   );
 }
 
+function todayDate() {
+  return formatDateInput(new Date());
+}
+
+function currentMonthStart() {
+  const today = new Date();
+  return formatDateInput(new Date(today.getFullYear(), today.getMonth(), 1));
+}
+
+function formatDateInput(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
@@ -167,3 +232,4 @@ function download(blob: Blob, filename: string) {
   anchor.click();
   URL.revokeObjectURL(url);
 }
+
