@@ -44,11 +44,19 @@ async def seed_bootstrap_admin() -> None:
         department = Department(name="Operations", code="OPS")
         session.add(department)
         await session.flush()
+        seed_email = os.getenv("SEED_ADMIN_EMAIL")
+        seed_password = os.getenv("SEED_ADMIN_PASSWORD")
+        if settings.environment != "production":
+            seed_email = seed_email or "admin@attendly.local"
+            seed_password = seed_password or "Attendly@2026"
+        if not seed_email or not seed_password:
+            raise RuntimeError("Set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD before the first production startup.")
+
         admin = User(
             externalId="ADM-0001",
             name="Attendly Admin",
-            email=os.getenv("SEED_ADMIN_EMAIL", "admin@attendly.local").lower(),
-            passwordHash=hash_password(os.getenv("SEED_ADMIN_PASSWORD", "Attendly@2026")),
+            email=seed_email.lower(),
+            passwordHash=hash_password(seed_password),
             role=Role.ADMIN,
             departmentId=department.id,
             title="System Administrator",
