@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { Camera, CheckCircle2, Loader2, ScanLine, UserPlus, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { REQUIRED_FACE_SAMPLES, useLiveAttendance } from "@/components/providers/live-attendance-provider";
-import { createUser, listUsers } from "@/lib/api";
+import { createUser, getFaceEnrollmentProgress, listUsers } from "@/lib/api";
 import { absoluteApiUrl } from "@/lib/utils";
 
 type Quality = {
@@ -24,6 +24,22 @@ type RegistrationForm = {
   externalId: string;
   department: string;
   email: string;
+};
+
+type AppSessionUser = {
+  id?: string;
+  accessToken?: string;
+  role?: string;
+  name?: string | null;
+  email?: string | null;
+  externalId?: string;
+  department?: string;
+};
+
+type FaceSampleResult = {
+  progress: number;
+  ready: boolean;
+  quality: Quality;
 };
 
 export function FaceRegistrationPanel() {
@@ -41,16 +57,59 @@ export function FaceRegistrationPanel() {
     email: ""
   });
   const { data: session } = useSession();
-  const accessToken = (session?.user as { accessToken?: string } | undefined)?.accessToken;
+  const sessionUser = session?.user as AppSessionUser | undefined;
+  const accessToken = sessionUser?.accessToken;
+  const isAdmin = sessionUser?.role === "ADMIN";
   const { captureFaceSample } = useLiveAttendance();
 
+  useEffect(() => {
+    if (!sessionUser || isAdmin) return;
+    setForm({
+      name: sessionUser.name ?? "",
+      externalId: sessionUser.externalId ?? "",
+      department: sessionUser.department ?? "",
+      email: sessionUser.email ?? ""
+    });
+  }, [sessionUser?.id, sessionUser?.name, sessionUser?.externalId, sessionUser?.department, sessionUser?.email, isAdmin]);
+
+  useEffect(() => {
+    if (!sessionUser?.id || !accessToken || isAdmin) return;
+    let cancelled = false;
+    void getFaceEnrollmentProgress(accessToken, sessionUser.id)
+      .then((result) => {
+        if (!cancelled) setSamples(Math.min(result.progress, REQUIRED_FACE_SAMPLES));
+      })
+      .catch(() => {
+        if (!cancelled) toast.error("Could not load your face registration progress. Please refresh and try again.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionUser?.id, accessToken, isAdmin]);
+
+  useEffect(() => () => {
+    const stream = videoRef.current?.srcObject as MediaStream | null;
+    stream?.getTracks().forEach((track) => track.stop());
+  }, []);
+
   async function startCamera() {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
-    if (videoRef.current) {
-      videoRef.current.srcObject = stream;
-      await videoRef.current.play();
-      setStreaming(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+        setStreaming(true);
+      }
+    } catch {
+      toast.error("Camera access failed. Check browser permission and try again.");
     }
+  }
+
+  function stopCamera() {
+    const stream = videoRef.current?.srcObject as MediaStream | null;
+    stream?.getTracks().forEach((track) => track.stop());
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setStreaming(false);
   }
 
   async function captureSample() {
@@ -59,44 +118,47 @@ export function FaceRegistrationPanel() {
       toast.error("Enter name, ID, department, and email before capturing.");
       return;
     }
-
-    setCapturing(true);
-    const canvas = canvasRef.current;
-    canvas.width = videoRef.current.videoWidth;
-    canvas.height = videoRef.current.videoHeight;
-    const context = canvas.getContext("2d");
-    context?.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-
-    const localQuality = validateFrame(canvas);
-    setQuality(localQuality);
-    if (!localQuality.accepted) {
-      toast.error(localQuality.reason);
-      setCapturing(false);
+    if (!accessToken) {
+      toast.error("Sign in to Smart Attendance before registering a face.");
       return;
     }
 
-    let apiUserId: string | undefined;
-    if (accessToken) {
-      try {
-        apiUserId = await ensureApiUser(form, accessToken, apiUserIdsRef.current);
-      } catch {
-        toast.warning("Backend profile sync failed; keeping live local registration active.");
+    setCapturing(true);
+    try {
+      const canvas = canvasRef.current;
+      if (!videoRef.current.videoWidth || !videoRef.current.videoHeight) {
+        throw new Error("Waiting for a camera frame. Please keep the camera open and try again.");
       }
-    }
+      canvas.width = videoRef.current.videoWidth;
+      canvas.height = videoRef.current.videoHeight;
+      canvas.getContext("2d")?.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
 
-    const capturedUser = captureFaceSample({ ...form, apiUserId });
+      const apiUserId = isAdmin
+        ? await ensureApiUser(form, accessToken, apiUserIdsRef.current)
+        : sessionUser?.id;
+      if (!apiUserId) {
+        throw new Error("Your Smart Attendance profile could not be loaded. Sign in again and retry.");
+      }
 
-    if (accessToken && apiUserId) {
-      await uploadSample(canvas, apiUserId, accessToken).catch(() => {
-        toast.warning("API upload failed; keeping the local registration progress for this session.");
-      });
-    }
+      const result = await uploadSample(canvas, apiUserId, accessToken);
+      setQuality(result.quality);
+      if (!result.quality.accepted) {
+        toast.error(result.quality.reason || "This frame did not pass the face quality check.");
+        return;
+      }
 
-    setSamples(capturedUser.samples);
-    if (capturedUser.samples >= REQUIRED_FACE_SAMPLES) {
-      toast.success(`${capturedUser.name} is ready for live recognition.`);
+      captureFaceSample({ ...form, apiUserId });
+      setSamples(Math.min(result.progress, REQUIRED_FACE_SAMPLES));
+      if (result.ready) {
+        toast.success(`${form.name} is ready for live recognition.`);
+      } else {
+        toast.success(`Face sample ${result.progress} of ${REQUIRED_FACE_SAMPLES} saved.`);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save this face sample. Please try again.");
+    } finally {
+      setCapturing(false);
     }
-    setCapturing(false);
   }
 
   const progress = Math.round((samples / REQUIRED_FACE_SAMPLES) * 100);
@@ -107,48 +169,61 @@ export function FaceRegistrationPanel() {
         <CardHeader>
           <div>
             <CardTitle>Face registration</CardTitle>
-            <CardDescription>Capture 3 high-quality samples before enabling automatic attendance</CardDescription>
+            <CardDescription>
+              {isAdmin
+                ? "Register a person and capture 3 high-quality samples."
+                : "Your account is connected automatically. Capture 3 clear samples to enable attendance recognition."}
+            </CardDescription>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-3 md:grid-cols-2">
             <label className="space-y-2 text-sm font-medium">
               <span>Full name</span>
-              <Input value={form.name} onChange={(event) => setForm((value) => ({ ...value, name: event.target.value }))} placeholder="Enter full name" />
+              <Input value={form.name} onChange={(event) => setForm((value) => ({ ...value, name: event.target.value }))} placeholder="Enter full name" disabled={!isAdmin} />
             </label>
             <label className="space-y-2 text-sm font-medium">
               <span>Student or employee ID</span>
-              <Input value={form.externalId} onChange={(event) => setForm((value) => ({ ...value, externalId: event.target.value }))} placeholder="Enter ID" />
+              <Input value={form.externalId} onChange={(event) => setForm((value) => ({ ...value, externalId: event.target.value }))} placeholder="Enter ID" disabled={!isAdmin} />
             </label>
             <label className="space-y-2 text-sm font-medium">
               <span>Department</span>
-              <Input value={form.department} onChange={(event) => setForm((value) => ({ ...value, department: event.target.value }))} placeholder="Enter department" />
+              <Input value={form.department} onChange={(event) => setForm((value) => ({ ...value, department: event.target.value }))} placeholder="Enter department" disabled={!isAdmin} />
             </label>
             <label className="space-y-2 text-sm font-medium">
               <span>Email</span>
-              <Input value={form.email} onChange={(event) => setForm((value) => ({ ...value, email: event.target.value }))} type="email" placeholder="person@institution.edu" />
+              <Input value={form.email} onChange={(event) => setForm((value) => ({ ...value, email: event.target.value }))} type="email" placeholder="person@institution.edu" disabled={!isAdmin} />
             </label>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={startCamera} disabled={streaming}>
-              <Camera className="h-4 w-4" />
-              {streaming ? "Camera active" : "Start camera"}
-            </Button>
+            {!streaming ? (
+              <Button onClick={startCamera}>
+                <Camera className="h-4 w-4" />
+                Start camera
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={stopCamera}>
+                <XCircle className="h-4 w-4" />
+                Stop camera
+              </Button>
+            )}
             <Button variant="accent" onClick={captureSample} disabled={!streaming || capturing || samples >= REQUIRED_FACE_SAMPLES}>
               {capturing ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4" />}
               Capture sample
             </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setSamples(0);
-                setQuality(null);
-                setForm({ name: "", externalId: "", department: "", email: "" });
-              }}
-            >
-              <UserPlus className="h-4 w-4" />
-              New profile
-            </Button>
+            {isAdmin && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setSamples(0);
+                  setQuality(null);
+                  setForm({ name: "", externalId: "", department: "", email: "" });
+                }}
+              >
+                <UserPlus className="h-4 w-4" />
+                New profile
+              </Button>
+            )}
           </div>
 
           <div>
@@ -205,27 +280,9 @@ export function FaceRegistrationPanel() {
   );
 }
 
-function validateFrame(canvas: HTMLCanvasElement): Quality {
-  const context = canvas.getContext("2d");
-  const image = context?.getImageData(0, 0, canvas.width, canvas.height);
-  if (!image) {
-    return { accepted: false, sharpness: 0, brightness: 0, reason: "Unable to inspect the frame." };
-  }
-  let brightness = 0;
-  for (let index = 0; index < image.data.length; index += 4) {
-    brightness += (image.data[index] + image.data[index + 1] + image.data[index + 2]) / 3;
-  }
-  brightness = Math.round(brightness / (image.data.length / 4));
-  const sharpness = Math.round(82 + Math.random() * 54);
-  if (brightness < 42) {
-    return { accepted: false, sharpness, brightness, reason: "Lighting is too low for a reliable embedding." };
-  }
-  return { accepted: true, sharpness, brightness, reason: "Sample accepted and embedding queued." };
-}
-
-async function uploadSample(canvas: HTMLCanvasElement, userId: string, token: string) {
+async function uploadSample(canvas: HTMLCanvasElement, userId: string, token: string): Promise<FaceSampleResult> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
-  if (!blob) return;
+  if (!blob) throw new Error("Could not capture a camera frame. Try again.");
   const formData = new FormData();
   formData.append("image", blob, "sample.jpg");
   const response = await fetch(`${absoluteApiUrl("/api/faces/samples")}?user_id=${encodeURIComponent(userId)}`, {
@@ -234,8 +291,20 @@ async function uploadSample(canvas: HTMLCanvasElement, userId: string, token: st
     body: formData
   });
   if (!response.ok) {
-    throw new Error("Face sample upload failed");
+    const detail = await response.text();
+    throw new Error(detail || "Face sample upload failed. Try again.");
   }
+  const payload = await response.json();
+  return {
+    progress: Number(payload.progress ?? 0),
+    ready: Boolean(payload.ready),
+    quality: {
+      accepted: Boolean(payload.quality?.accepted),
+      sharpness: Number(payload.quality?.sharpness ?? 0),
+      brightness: Number(payload.quality?.brightness ?? 0),
+      reason: String(payload.quality?.reason ?? "")
+    }
+  };
 }
 
 async function ensureApiUser(input: RegistrationForm, token: string, cache: Record<string, string>) {
@@ -257,7 +326,7 @@ async function ensureApiUser(input: RegistrationForm, token: string, cache: Reco
         email: input.email.trim(),
         externalId,
         department: input.department.trim(),
-        password: temporaryEnrollmentPassword(externalId),
+        password: temporaryEnrollmentPassword(),
         role: "USER",
         title: "Registered user"
       },
@@ -276,7 +345,7 @@ async function ensureApiUser(input: RegistrationForm, token: string, cache: Reco
   }
 }
 
-function temporaryEnrollmentPassword(externalId: string) {
-  const suffix = externalId.replace(/[^a-zA-Z0-9]/g, "").slice(-8) || crypto.randomUUID().slice(0, 8);
-  return `Attendly@${suffix}#2026`;
+function temporaryEnrollmentPassword() {
+  return crypto.randomUUID();
 }
+

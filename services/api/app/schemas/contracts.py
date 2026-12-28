@@ -23,7 +23,6 @@ class SignupRequest(BaseModel):
     password: str = Field(min_length=8)
     external_id: str
     department: str | None = None
-    role: Role = Role.USER
 
 
 class DepartmentRead(BaseModel):
@@ -100,6 +99,13 @@ class FaceSampleResponse(BaseModel):
     quality: FaceQualityRead
 
 
+class FaceEnrollmentProgress(BaseModel):
+    user_id: str
+    progress: int
+    required: int = 3
+    ready: bool
+
+
 class RecognitionDetection(BaseModel):
     user_id: str | None = None
     name: str | None = None
@@ -144,3 +150,4 @@ class ExportRequest(BaseModel):
     start: date
     end: date
     department: str | None = None
+

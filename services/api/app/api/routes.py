@@ -25,6 +25,7 @@ from app.schemas.contracts import (
     DashboardSummary,
     FaceQualityRead,
     FaceSampleResponse,
+    FaceEnrollmentProgress,
     LoginRequest,
     ManualAttendanceRequest,
     RecognitionDetection,
@@ -67,15 +68,13 @@ async def health() -> dict[str, str]:
 
 @router.post("/auth/signup", response_model=TokenResponse, tags=["auth"])
 async def signup(payload: SignupRequest, session: Annotated[AsyncSession, Depends(get_session)]) -> TokenResponse:
-    user_count = await session.scalar(select(func.count(User.id))) or 0
-    role = Role.ADMIN if user_count == 0 else payload.role
     department = await get_or_create_department(session, payload.department or "Operations")
     user = User(
         externalId=payload.external_id,
         name=payload.name,
         email=payload.email.lower(),
         passwordHash=hash_password(payload.password),
-        role=role,
+        role=Role.USER,
         departmentId=department.id,
         isActive=True,
     )
@@ -158,11 +157,14 @@ async def create_user(
 
 @router.post("/faces/samples", response_model=FaceSampleResponse, tags=["faces"])
 async def capture_face_sample(
-    _: Annotated[User, Depends(require_admin)],
+    current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
     user_id: str,
     image: UploadFile = File(...),
 ) -> FaceSampleResponse:
+    if current_user.role != Role.ADMIN and current_user.id != user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only enroll your own face")
+
     user = await session.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
@@ -224,6 +226,35 @@ async def capture_face_sample(
             accepted=True,
             reason=quality.reason,
         ),
+    )
+
+
+@router.get("/faces/progress", response_model=FaceEnrollmentProgress, tags=["faces"])
+async def face_enrollment_progress(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    user_id: str | None = None,
+) -> FaceEnrollmentProgress:
+    target_id = user_id or current_user.id
+    if current_user.role != Role.ADMIN and target_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only view your own enrollment progress")
+
+    if await session.get(User, target_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    progress = await session.scalar(
+        select(func.count(FaceSample.id)).where(
+            FaceSample.userId == target_id,
+            FaceSample.quality == CaptureQuality.ACCEPTED,
+        )
+    )
+    sample_count = int(progress or 0)
+    required = face_engine.required_samples
+    return FaceEnrollmentProgress(
+        user_id=target_id,
+        progress=sample_count,
+        required=required,
+        ready=sample_count >= required,
     )
 
 
@@ -513,3 +544,4 @@ async def export_report(
 
     headers = {"Content-Disposition": f'attachment; filename="attendance-{start}-{end}.{extension}"'}
     return Response(content=content, media_type=media_type, headers=headers)
+

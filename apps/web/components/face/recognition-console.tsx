@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { Camera, CameraOff, CheckCircle2, Frown, Meh, Pause, Play, ScanFace, ShieldAlert, Smile } from "lucide-react";
 import { toast } from "sonner";
@@ -55,6 +56,11 @@ export function RecognitionConsole() {
   const { data: session } = useSession();
   const accessToken = (session?.user as { accessToken?: string } | undefined)?.accessToken;
 
+  useEffect(() => () => {
+    const stream = videoRef.current?.srcObject as MediaStream | null;
+    stream?.getTracks().forEach((track) => track.stop());
+  }, []);
+
   async function startCamera() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
@@ -83,7 +89,7 @@ export function RecognitionConsole() {
     if (recognizingRef.current || !videoRef.current || !canvasRef.current) return;
     if (!isApiConfigured() || !accessToken) {
       setRunning(false);
-      setStatusMessage("Configure and sign in to the attendance API before running real face recognition.");
+      setStatusMessage("Sign in to Smart Attendance to start face recognition.");
       return;
     }
 
@@ -184,8 +190,9 @@ export function RecognitionConsole() {
             {(!isApiConfigured() || !accessToken) && (
               <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm" role="status">
                 {!isApiConfigured()
-                  ? "Set NEXT_PUBLIC_API_URL in Vercel and redeploy to connect the attendance API."
-                  : "Sign in with an API account to enable real face matching."}
+                  ? "The recognition service is not ready yet. Please try again in a moment."
+                  : "Sign in to Smart Attendance to use face recognition."}{" "}
+                {!accessToken && <Link className="font-semibold underline underline-offset-4" href="/login">Sign in</Link>}
               </div>
             )}
             <p className="text-sm text-muted-foreground" aria-live="polite">{statusMessage}</p>
@@ -219,7 +226,12 @@ export function RecognitionConsole() {
                   <p className="text-sm text-muted-foreground">{detection.message}</p>
                 </div>
               ) : (
-                <p className="text-sm text-muted-foreground">No face match has been returned by the attendance API yet.</p>
+                <div className="space-y-3">
+                  <p className="text-sm text-muted-foreground">No face match has been returned yet. Register 3 clear samples first, then return here to scan.</p>
+                  <Button asChild size="sm" variant="outline">
+                    <Link href="/registration">Register your face</Link>
+                  </Button>
+                </div>
               )}
             </div>
           </CardContent>
@@ -313,3 +325,4 @@ async function recognizeWithApi(canvas: HTMLCanvasElement, token: string, sessio
     message: String(result.message ?? "")
   };
 }
+

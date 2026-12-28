@@ -27,6 +27,8 @@ The service layout is:
 - `api` — private FastAPI container service. It receives no direct public traffic.
 - `web` calls `api` through Vercel's `ATTENDANCE_API_URL` service binding. Browser requests use the same-origin `/api/backend/*` Next.js route, which forwards to the private service.
 
+People use one Smart Attendance account for the web app and recognition service. They can create an account from the sign-in page, then enroll their own face from Registration; admins can enroll other people. The browser does not need a separately configured API account.
+
 After importing, refresh the Services configuration if Vercel still shows the repository's earlier setup. Confirm it detects both `web` and `api` from the root `vercel.json`.
 
 Configure environment variables before the first production deployment:
@@ -81,3 +83,4 @@ Open `http://localhost:3000`. In development, the bootstrap admin defaults to `a
 - Attendance, analytics, and reports provide filters and CSV, Excel, or PDF exports.
 
 Recognition requires the API and an enrolled face profile. The browser does not pretend to recognize a face or record attendance when the API is missing.
+

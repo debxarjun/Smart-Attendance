@@ -3,17 +3,19 @@
 import { FormEvent, useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { Camera, Loader2, ShieldCheck } from "lucide-react";
+import { Camera, Loader2, ShieldCheck, UserPlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { signupWithPassword } from "@/lib/api";
 import { isApiConfigured } from "@/lib/utils";
 
 export default function LoginPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [creatingAccount, setCreatingAccount] = useState(false);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -23,19 +25,39 @@ export default function LoginPage() {
     const formData = new FormData(event.currentTarget);
 
     try {
+      const email = String(formData.get("email") ?? "");
+      const password = String(formData.get("password") ?? "");
+      if (creatingAccount) {
+        await signupWithPassword({
+          name: String(formData.get("name") ?? "").trim(),
+          externalId: String(formData.get("externalId") ?? "").trim(),
+          department: String(formData.get("department") ?? "").trim(),
+          email,
+          password
+        });
+      }
       const result = await signIn("credentials", {
-        email: formData.get("email"),
-        password: formData.get("password"),
+        email,
+        password,
         redirect: false
       });
       if (result?.error) {
-        setError("Sign-in failed. Check your email, password, and attendance API connection.");
+        setError(
+          creatingAccount
+            ? "Your account was created, but sign-in did not finish. Sign in with the email and password you just entered."
+            : "Sign-in failed. Check your email and password, then try again."
+        );
       } else {
         router.push("/dashboard");
         router.refresh();
       }
-    } catch {
-      setError("Could not reach the attendance API. Check its URL and availability, then try again.");
+    } catch (requestError) {
+      const message = requestError instanceof Error ? requestError.message : "";
+      if (message.includes("Email or ID already exists")) {
+        setError("An account with this email or ID already exists. Sign in with that account instead.");
+      } else {
+        setError("Could not reach Smart Attendance. Please try again in a moment.");
+      }
     } finally {
       setLoading(false);
     }
@@ -61,8 +83,8 @@ export default function LoginPage() {
             <CardContent className="space-y-4 p-6">
               {!apiConfigured && (
                 <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-100" role="status">
-                  <p className="font-semibold">Attendance API not configured</p>
-                  <p className="mt-1">Set NEXT_PUBLIC_API_URL in your Vercel project to the public API origin, then redeploy. Sign-in and recognition need the API.</p>
+                  <p className="font-semibold">Smart Attendance is starting</p>
+                  <p className="mt-1">The recognition service is not ready yet. Please refresh this page in a moment.</p>
                 </div>
               )}
               {error && (
@@ -71,19 +93,50 @@ export default function LoginPage() {
                 </div>
               )}
               <form onSubmit={onSubmit} className="space-y-4">
+                {creatingAccount && (
+                  <>
+                    <label className="block space-y-2 text-sm font-medium">
+                      <span>Full name</span>
+                      <Input name="name" placeholder="Your name" required autoComplete="name" />
+                    </label>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <label className="block space-y-2 text-sm font-medium">
+                        <span>Student or employee ID</span>
+                        <Input name="externalId" placeholder="e.g. STU-2048" required />
+                      </label>
+                      <label className="block space-y-2 text-sm font-medium">
+                        <span>Department</span>
+                        <Input name="department" placeholder="e.g. Computer Science" required />
+                      </label>
+                    </div>
+                  </>
+                )}
                 <label className="block space-y-2 text-sm font-medium">
                   <span>Email</span>
-                  <Input name="email" type="email" placeholder="you@institution.edu" required autoComplete="username" />
+                  <Input name="email" type="email" placeholder="you@institution.edu" required autoComplete="email" />
                 </label>
                 <label className="block space-y-2 text-sm font-medium">
                   <span>Password</span>
-                  <Input name="password" type="password" placeholder="Enter your password" required autoComplete="current-password" />
+                  <Input name="password" type="password" placeholder={creatingAccount ? "At least 8 characters" : "Enter your password"} required minLength={creatingAccount ? 8 : undefined} autoComplete={creatingAccount ? "new-password" : "current-password"} />
                 </label>
                 <Button className="w-full" type="submit" disabled={loading || !apiConfigured}>
-                  {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-                  {loading ? "Connecting..." : "Continue"}
+                  {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : creatingAccount ? <UserPlus className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
+                  {loading ? "Connecting..." : creatingAccount ? "Create account and continue" : "Sign in"}
                 </Button>
               </form>
+              <p className="text-center text-sm text-muted-foreground">
+                {creatingAccount ? "Already have an account?" : "New to Smart Attendance?"}{" "}
+                <button
+                  type="button"
+                  className="font-medium text-primary underline-offset-4 hover:underline"
+                  onClick={() => {
+                    setCreatingAccount((value) => !value);
+                    setError("");
+                  }}
+                >
+                  {creatingAccount ? "Sign in" : "Create your account"}
+                </button>
+              </p>
             </CardContent>
           </Card>
         </div>
@@ -106,3 +159,4 @@ export default function LoginPage() {
     </main>
   );
 }
+

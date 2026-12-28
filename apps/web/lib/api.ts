@@ -49,6 +49,34 @@ export async function loginWithPassword(email: string, password: string) {
   });
 }
 
+export async function signupWithPassword(input: {
+  name: string;
+  email: string;
+  password: string;
+  externalId: string;
+  department: string;
+}) {
+  return apiFetch<{ access_token: string; user: ApiUser }>("/auth/signup", {
+    method: "POST",
+    body: JSON.stringify({
+      name: input.name,
+      email: input.email,
+      password: input.password,
+      external_id: input.externalId,
+      department: input.department
+    })
+  });
+}
+
+export async function getFaceEnrollmentProgress(token: string, userId: string) {
+  const query = `?user_id=${encodeURIComponent(userId)}`;
+  return apiFetch<{ user_id: string; progress: number; required: number; ready: boolean }>(
+    `/faces/progress${query}`,
+    undefined,
+    token
+  );
+}
+
 export async function listUsers(token: string, search?: string) {
   const query = search ? `?search=${encodeURIComponent(search)}` : "";
   return apiFetch<ApiUser[]>(`/users${query}`, undefined, token);
@@ -73,3 +101,4 @@ export async function createUser(payload: CreateUserPayload, token: string) {
     token
   );
 }
+

@@ -77,9 +77,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className="absolute bottom-5 left-4 right-4 rounded-lg border bg-card/70 p-4">
           <div className="mb-3 flex items-center justify-between">
-            <span className="text-sm font-medium">Attendance API</span>
+            <span className="text-sm font-medium">Recognition service</span>
             <Badge tone={isApiConfigured() ? "info" : "warning"}>
-              {isApiConfigured() ? "URL set" : "Needs URL"}
+              {isApiConfigured() ? "Configured" : "Offline"}
             </Badge>
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
@@ -189,3 +189,4 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+
