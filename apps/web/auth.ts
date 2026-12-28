@@ -5,7 +5,7 @@ import { loginWithPassword } from "@/lib/api";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
-  secret: process.env.NEXTAUTH_SECRET ?? "development-only-attendly-auth-secret-change-me",
+  secret: process.env.NEXTAUTH_SECRET ?? (process.env.NODE_ENV === "development" ? "development-only-attendly-auth-secret-change-me" : undefined),
   session: {
     strategy: "jwt"
   },
