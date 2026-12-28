@@ -2,14 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
-import { Camera, CheckCircle2, Frown, Meh, Pause, Play, ScanFace, ShieldAlert, Smile } from "lucide-react";
+import { Camera, CameraOff, CheckCircle2, Frown, Meh, Pause, Play, ScanFace, ShieldAlert, Smile } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { REQUIRED_FACE_SAMPLES, useLiveAttendance } from "@/components/providers/live-attendance-provider";
-import { absoluteApiUrl } from "@/lib/utils";
+import { absoluteApiUrl, isApiConfigured } from "@/lib/utils";
 
 type Detection = {
   name: string;
@@ -51,88 +50,74 @@ export function RecognitionConsole() {
   const [streaming, setStreaming] = useState(false);
   const [running, setRunning] = useState(false);
   const [detection, setDetection] = useState<Detection | null>(null);
+  const [statusMessage, setStatusMessage] = useState("Start the camera, then run recognition.");
+  const recognizingRef = useRef(false);
   const { data: session } = useSession();
   const accessToken = (session?.user as { accessToken?: string } | undefined)?.accessToken;
-  const { activeUser, readyUsers, markAttendance } = useLiveAttendance();
 
   async function startCamera() {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
-    if (videoRef.current) {
-      videoRef.current.srcObject = stream;
-      await videoRef.current.play();
-      setStreaming(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+        setStreaming(true);
+        setStatusMessage("Camera is ready. Run recognition to check for an enrolled face.");
+      }
+    } catch {
+      toast.error("Camera access failed. Check browser permission and try again.");
     }
   }
 
+  function stopCamera() {
+    const stream = videoRef.current?.srcObject as MediaStream | null;
+    stream?.getTracks().forEach((track) => track.stop());
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setStreaming(false);
+    setRunning(false);
+    setDetection(null);
+    setStatusMessage("Camera stopped.");
+  }
+
   const recognize = useCallback(async () => {
-    if (!videoRef.current || !canvasRef.current) return;
-    const canvas = canvasRef.current;
-    canvas.width = videoRef.current.videoWidth;
-    canvas.height = videoRef.current.videoHeight;
-    canvas.getContext("2d")?.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-
-    const activeReadyUser = activeUser && activeUser.samples >= REQUIRED_FACE_SAMPLES && activeUser.status === "Active" ? activeUser : null;
-    const targetUser = activeReadyUser ?? readyUsers[0] ?? null;
-
-    if (!targetUser) {
-      toast.info(`Register a user with ${REQUIRED_FACE_SAMPLES} face captures before running recognition.`);
-      setDetection(null);
+    if (recognizingRef.current || !videoRef.current || !canvasRef.current) return;
+    if (!isApiConfigured() || !accessToken) {
+      setRunning(false);
+      setStatusMessage("Configure and sign in to the attendance API before running real face recognition.");
       return;
     }
 
-    if (accessToken) {
-      const apiDetection = await recognizeWithApi(canvas, accessToken, sessionId.current).catch(() => null);
-      if (apiDetection) {
-        const localUser = readyUsers.find((user) => sameId(user.externalId, apiDetection.id));
-        const apiMatchesCurrentProfile = localUser && (!activeReadyUser || localUser.id === activeReadyUser.id);
-
-        if (localUser && apiMatchesCurrentProfile) {
-          const attendance = markAttendance({
-            userId: localUser.id,
-            confidence: apiDetection.confidence,
-            emotion: apiDetection.emotion,
-            emotionConfidence: apiDetection.emotionConfidence,
-            source: "face"
-          });
-          const next: Detection = {
-            ...apiDetection,
-            name: localUser.name,
-            id: localUser.externalId,
-            department: localUser.department,
-            marked: !attendance.duplicate,
-            duplicate: attendance.duplicate,
-            message: attendance.duplicate ? "Attendance already marked for today." : "Attendance recorded successfully."
-          };
-          setDetection(next);
-          if (next.marked) toast.success(next.message);
-          return;
-        }
+    recognizingRef.current = true;
+    try {
+      const canvas = canvasRef.current;
+      const video = videoRef.current;
+      if (!video.videoWidth || !video.videoHeight) {
+        setStatusMessage("Waiting for the camera image...");
+        return;
       }
-    }
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-    const person = targetUser;
-    const emotion = estimateLocalEmotion();
-    const attendance = markAttendance({
-      userId: person.id,
-      confidence: Number((0.87 + Math.random() * 0.1).toFixed(2)),
-      emotion: emotion.emotion,
-      emotionConfidence: emotion.emotionConfidence,
-      source: "face"
-    });
-    const next: Detection = {
-      name: person.name,
-      id: person.externalId,
-      department: person.department,
-      confidence: attendance.record?.confidence ?? 0.91,
-      ...emotion,
-      liveness: true,
-      marked: !attendance.duplicate,
-      duplicate: attendance.duplicate,
-      message: attendance.duplicate ? "Attendance already marked for today." : "Attendance recorded successfully."
-    };
-    setDetection(next);
-    if (next.marked) toast.success(`${next.name} marked present`);
-  }, [accessToken, activeUser, markAttendance, readyUsers]);
+      const result = await recognizeWithApi(canvas, accessToken, sessionId.current);
+      if (!result) {
+        setDetection(null);
+        setStatusMessage("No enrolled face matched this frame. Check enrollment, lighting, and camera position.");
+        return;
+      }
+
+      setDetection(result);
+      setStatusMessage(result.message);
+      if (result.marked) toast.success(`${result.name} marked present`);
+      else if (result.duplicate) toast.info("Attendance was already recorded today.");
+    } catch {
+      setRunning(false);
+      setStatusMessage("The attendance API could not process this frame. Check API health and try again.");
+      toast.error("Recognition request failed. Check the API connection.");
+    } finally {
+      recognizingRef.current = false;
+    }
+  }, [accessToken]);
 
   useEffect(() => {
     if (!running) return;
@@ -157,8 +142,8 @@ export function RecognitionConsole() {
           <div className="pointer-events-none absolute inset-x-10 top-1/2 h-px bg-teal-300/80 shadow-[0_0_18px_rgba(45,212,191,0.9)]" />
           <div className="absolute left-5 top-5 flex flex-wrap gap-2">
             <Badge tone={running ? "success" : "default"}>{running ? "Scanning" : "Standby"}</Badge>
-            <Badge tone="info">Multi-face ready</Badge>
-            <Badge tone="warning">Liveness required</Badge>
+            <Badge tone="info">Face matching</Badge>
+            <Badge tone="warning">Blink check</Badge>
           </div>
           {detection && <EmotionOverlay detection={detection} />}
         </div>
@@ -175,15 +160,35 @@ export function RecognitionConsole() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex flex-wrap gap-2">
-              <Button onClick={startCamera} disabled={streaming}>
-                <Camera className="h-4 w-4" />
-                {streaming ? "Camera active" : "Start camera"}
-              </Button>
-              <Button variant={running ? "secondary" : "accent"} onClick={() => setRunning((value) => !value)} disabled={!streaming}>
+              {!streaming ? (
+                <Button onClick={startCamera}>
+                  <Camera className="h-4 w-4" />
+                  Start camera
+                </Button>
+              ) : (
+                <Button variant="outline" onClick={stopCamera}>
+                  <CameraOff className="h-4 w-4" />
+                  Stop camera
+                </Button>
+              )}
+              <Button
+                variant={running ? "secondary" : "accent"}
+                onClick={() => setRunning((value) => !value)}
+                disabled={!streaming || !accessToken || !isApiConfigured()}
+              >
                 {running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                 {running ? "Pause" : "Run recognition"}
               </Button>
             </div>
+
+            {(!isApiConfigured() || !accessToken) && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm" role="status">
+                {!isApiConfigured()
+                  ? "Set NEXT_PUBLIC_API_URL in Vercel and redeploy to connect the attendance API."
+                  : "Sign in with an API account to enable real face matching."}
+              </div>
+            )}
+            <p className="text-sm text-muted-foreground" aria-live="polite">{statusMessage}</p>
 
             <div className="rounded-lg border bg-muted/30 p-4">
               <div className="mb-3 flex items-center gap-2 text-sm font-medium">
@@ -214,7 +219,7 @@ export function RecognitionConsole() {
                   <p className="text-sm text-muted-foreground">{detection.message}</p>
                 </div>
               ) : (
-                <p className="text-sm text-muted-foreground">No face has crossed the confidence threshold yet.</p>
+                <p className="text-sm text-muted-foreground">No face match has been returned by the attendance API yet.</p>
               )}
             </div>
           </CardContent>
@@ -275,19 +280,6 @@ function EmotionSummary({ detection }: { detection: Detection }) {
   );
 }
 
-function sameId(left: string, right: string) {
-  return left.trim().toLowerCase() === right.trim().toLowerCase();
-}
-
-function estimateLocalEmotion(): Pick<Detection, "emotion" | "emotionConfidence"> {
-  const emotions: Emotion[] = ["Happy", "Neutral", "Sad"];
-  const emotion = emotions[Math.floor(Math.random() * emotions.length)];
-  return {
-    emotion,
-    emotionConfidence: Number((0.76 + Math.random() * 0.18).toFixed(2))
-  };
-}
-
 function toEmotion(value: unknown): Emotion {
   return value === "Happy" || value === "Neutral" || value === "Sad" ? value : "Neutral";
 }
@@ -302,7 +294,9 @@ async function recognizeWithApi(canvas: HTMLCanvasElement, token: string, sessio
     headers: { Authorization: `Bearer ${token}` },
     body: formData
   });
-  if (!response.ok) return null;
+  if (!response.ok) {
+    throw new Error(`Recognition API returned ${response.status}`);
+  }
   const payload = await response.json();
   const result = payload.detections?.[0];
   if (!result?.name) return null;
