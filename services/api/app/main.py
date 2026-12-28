@@ -27,6 +27,9 @@ app.add_middleware(
 )
 
 app.include_router(router, prefix="/api")
+# Browser requests are routed through Vercel at /api/backend/*; expose the same
+# endpoints there as well in case the service receives the original path.
+app.include_router(router, prefix="/api/backend", include_in_schema=False)
 
 
 @app.on_event("startup")
@@ -63,3 +66,4 @@ async def seed_bootstrap_admin() -> None:
         )
         session.add(admin)
         await session.commit()
+
