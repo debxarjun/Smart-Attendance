@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     attendance_late_after: str = Field(default="09:15", validation_alias="ATTENDANCE_LATE_AFTER")
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    @model_validator(mode="after")
+    def require_production_jwt_secret(self) -> "Settings":
+        if self.environment == "production" and self.jwt_secret == "replace-with-a-long-random-secret":
+            raise ValueError("Set a unique JWT_SECRET before running the API in production.")
+        return self
 
     @property
     def sqlalchemy_database_url(self) -> str:
