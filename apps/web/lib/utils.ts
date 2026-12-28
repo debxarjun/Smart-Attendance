@@ -23,10 +23,23 @@ export function isApiConfigured() {
 }
 
 export function absoluteApiUrl(path: string) {
-  const configuredUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
-  const baseUrl = configuredUrl || (process.env.NODE_ENV === "development" ? "http://localhost:8000" : null);
-  if (!baseUrl) {
-    throw new Error("NEXT_PUBLIC_API_URL is not configured. Set it to the public attendance API origin.");
+  const apiPath = path.startsWith("/") ? path : `/${path}`;
+  const serviceUrl = typeof window === "undefined" ? process.env.ATTENDANCE_API_URL?.trim() : undefined;
+
+  if (serviceUrl) {
+    return `${serviceUrl.replace(/\\/+$/, "")}${apiPath}`;
   }
-  return `${baseUrl.replace(/\/+$/, "")}${path.startsWith("/") ? path : `/${path}`}`;
+
+  const configuredUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+  const baseUrl =
+    configuredUrl ||
+    (process.env.NODE_ENV === "development" ? "http://localhost:8000" : "/api/backend");
+
+  // Browser requests go through the Next.js route, which forwards them to the private API service.
+  if (baseUrl.startsWith("/")) {
+    const browserPath = apiPath.startsWith("/api/") ? apiPath.slice(4) : apiPath;
+    return `${baseUrl.replace(/\\/+$/, "")}${browserPath}`;
+  }
+
+  return `${baseUrl.replace(/\\/+$/, "")}${apiPath}`;
 }
