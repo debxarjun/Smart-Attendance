@@ -8,9 +8,10 @@ try:
     import cv2
     import mediapipe as mp
     import numpy as np
+    mp_face_mesh = getattr(getattr(mp, "solutions", None), "face_mesh", None)
 except Exception:  # pragma: no cover - optional native dependency guard
     cv2 = None
-    mp = None
+    mp_face_mesh = None
     np = None
 
 from app.core.config import get_settings
@@ -39,7 +40,7 @@ class LivenessTracker:
     def __init__(self) -> None:
         self.sessions: dict[str, LivenessState] = {}
         self.face_mesh = (
-            mp.solutions.face_mesh.FaceMesh(refine_landmarks=True, max_num_faces=1) if mp is not None else None
+            mp_face_mesh.FaceMesh(refine_landmarks=True, max_num_faces=1) if mp_face_mesh is not None else None
         )
 
     def update(self, session_id: str, frame: Any) -> LivenessResult:

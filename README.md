@@ -35,7 +35,7 @@ Configure environment variables before the first production deployment:
 
 | Variable | Value |
 | --- | --- |
-| `NEXT_PUBLIC_API_URL` | `/api/backend` |
+| `NEXT_PUBLIC_API_URL` | Optional. On Vercel, browser requests default to the same-origin `/api/backend` proxy, which uses the `ATTENDANCE_API_URL` service binding. |
 | `NEXTAUTH_SECRET` | A unique random secret |
 | `NEXTAUTH_URL` | The Vercel deployment URL, such as `https://your-project.vercel.app` |
 

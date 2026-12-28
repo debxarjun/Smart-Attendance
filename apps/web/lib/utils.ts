@@ -19,7 +19,9 @@ export function initials(name: string) {
 }
 
 export function isApiConfigured() {
-  return Boolean(process.env.NEXT_PUBLIC_API_URL?.trim());
+  // In Vercel production the browser uses the same-origin route, which forwards
+  // requests through the ATTENDANCE_API_URL service binding.
+  return Boolean(process.env.NEXT_PUBLIC_API_URL?.trim()) || process.env.NODE_ENV === "production";
 }
 
 function trimTrailingSlashes(value: string) {
