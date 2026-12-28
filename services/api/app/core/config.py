@@ -1,5 +1,6 @@
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -32,9 +33,30 @@ class Settings(BaseSettings):
 
     @property
     def sqlalchemy_database_url(self) -> str:
-        if self.database_url.startswith("postgresql://"):
-            return self.database_url.replace("postgresql://", "postgresql+asyncpg://", 1)
-        return self.database_url
+        database_url = self.database_url.strip()
+        if database_url.startswith("postgres://"):
+            database_url = "postgresql+asyncpg://" + database_url.removeprefix("postgres://")
+        elif database_url.startswith("postgresql://"):
+            database_url = "postgresql+asyncpg://" + database_url.removeprefix("postgresql://")
+
+        parts = urlsplit(database_url)
+        query_items = parse_qsl(parts.query, keep_blank_values=True)
+        has_ssl = any(key.lower() == "ssl" for key, _ in query_items)
+        normalized_query: list[tuple[str, str]] = []
+        for key, value in query_items:
+            normalized_key = key.lower()
+            if normalized_key == "channel_binding":
+                # Neon/libpq URLs include this, but asyncpg.connect has no such argument.
+                continue
+            if normalized_key == "sslmode":
+                # SQLAlchemy passes asyncpg URL query values as connect() kwargs;
+                # asyncpg calls this option `ssl` rather than `sslmode`.
+                if not has_ssl:
+                    normalized_query.append(("ssl", value))
+                continue
+            normalized_query.append((key, value))
+
+        return urlunsplit(parts._replace(query=urlencode(normalized_query, doseq=True)))
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -44,3 +66,4 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
