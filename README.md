@@ -1,114 +1,85 @@
-# VisageTrack - Smart Attendance
+# VisageTrack — Smart Attendance
 
-VisageTrack is a full-stack smart attendance system with real-time face recognition, blink-based liveness checks, attendance de-duplication, analytics, exports, and a modern SaaS dashboard.
+VisageTrack is a face-recognition attendance system with blink-based liveness checks, duplicate prevention, attendance analytics, and CSV, Excel, and PDF exports.
 
 ## Stack
 
-- Frontend: Next.js 15, TypeScript, Tailwind CSS, shadcn-style components, Framer Motion, Recharts, NextAuth
-- Backend: FastAPI, JWT auth, SQLAlchemy async service layer
-- Computer vision: OpenCV, MediaPipe, `face_recognition` with an OpenCV fallback for local demos
-- Database: PostgreSQL with Prisma schema and generated client support
-- Exports: CSV, Excel, PDF
-- Deployment: Docker Compose, web/API Dockerfiles, Vercel config for the dashboard
+- **Web app:** Next.js 15, TypeScript, Tailwind CSS, NextAuth credentials
+- **API:** FastAPI, SQLAlchemy, PostgreSQL
+- **Vision:** OpenCV, MediaPipe, and face-recognition
+- **Deployment:** Next.js dashboard on Vercel; Python API on a container host such as Render
 
-## Project Structure
+## Repository layout
 
-```txt
-apps/web                 Next.js dashboard
-services/api             FastAPI service and vision pipeline
-prisma/schema.prisma     PostgreSQL data model
-docker-compose.yml       Local full-stack runtime
-.env.example             Environment variables
-```
+- `apps/web` — the Next.js dashboard
+- `services/api` — FastAPI authentication, attendance, and computer-vision service
+- `prisma/schema.prisma` — database schema reference
+- `docker-compose.yml` — local PostgreSQL, API, and web app
 
-## Quick Start
+## Deploy the dashboard to Vercel
 
-1. Create your environment file:
+This repository contains two applications. Import **the frontend app** as the Vercel project:
 
-```bash
-cp .env.example .env
-```
+1. In Vercel, import `debxarjun/Smart-Attendance`.
+2. If Vercel lists multiple applications, choose **frontend** and select **Import single project**. Do not choose the `Services` preset or import the Python API as the frontend.
+3. Set the project **Root Directory** to `apps/web`. Keep the detected Next.js framework and build settings.
+4. Add these environment variables in Vercel for Production and Preview:
 
+   | Variable | Value |
+   | --- | --- |
+   | `NEXT_PUBLIC_API_URL` | Public API origin, for example `https://your-api.example.com` (no trailing slash and no `/api`) |
+   | `NEXTAUTH_URL` | Your Vercel site URL, for example `https://your-project.vercel.app` |
+   | `NEXTAUTH_SECRET` | A long random secret, for example output from `openssl rand -base64 32` |
+
+5. Deploy or redeploy after adding the variables.
+
+The dashboard can build without an API URL, but sign-in and live recognition stay unavailable until `NEXT_PUBLIC_API_URL` points to a reachable API. The production frontend no longer sends requests to `localhost`.
+
+## Deploy the API
+
+The face-recognition service uses native Python packages, so deploy `services/api` as a Docker web service on a Python container host. The repository includes `services/api/Dockerfile`.
+
+Create a managed PostgreSQL database and configure these API service variables:
+
+- `ENVIRONMENT=production`
+- `DATABASE_URL` — the managed PostgreSQL connection string
+- `JWT_SECRET` — a long random secret, different from `NEXTAUTH_SECRET`
+- `CORS_ORIGINS` — your exact Vercel site origin, such as `https://your-project.vercel.app`; add comma-separated origins if you use a custom domain
+- `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` — set these before the first API startup to create the first admin account
+
+The API creates its database tables on startup. It seeds an admin only when the database has no users. Production no longer falls back to the public demo password. After the API is live, set `NEXT_PUBLIC_API_URL` in Vercel to the API's public origin and redeploy the frontend.
+
+Check API availability at `https://your-api.example.com/api/health`. Camera access requires HTTPS, which Vercel provides for the dashboard.
+
+## Run locally
+
+1. Copy `.env.example` to `.env`.
 2. Start PostgreSQL:
 
-```bash
-docker compose up postgres
-```
+   ```bash
+   docker compose up postgres
+   ```
 
-3. Install and prepare the web app:
+3. Install Node packages and start the API:
 
-```bash
-npm install
-npm run db:generate
-npm run db:push
-```
+   ```bash
+   npm install
+   npm run dev:api
+   ```
 
-4. Start the FastAPI backend:
+4. In a second terminal, start the web app:
 
-```bash
-cd services/api
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-python -m uvicorn app.main:app --reload --port 8000
-```
+   ```bash
+   npm run dev:web
+   ```
 
-5. Start the dashboard:
+Open `http://localhost:3000`. In development, the bootstrap admin defaults to `admin@attendly.local` / `Attendly@2026`; change these values in `.env` before sharing the environment.
 
-```bash
-npm run dev:web
-```
+## Main workflows
 
-Open `http://localhost:3000`. The bootstrap admin is:
+- Admins create users and capture three webcam samples from Registration.
+- The API checks image quality, extracts embeddings, and stores accepted face samples.
+- Recognition sends camera frames to the API, checks a blink for liveness, matches enrolled embeddings, and records attendance once per person per day.
+- Attendance, analytics, and reports provide filters and CSV, Excel, or PDF exports.
 
-```txt
-admin@attendly.local
-Attendly@2026
-```
-
-## Core Workflows
-
-- Admins create users and capture 3 webcam samples from `/registration`.
-- The API validates frame quality: one face, acceptable sharpness, and usable brightness.
-- Accepted samples are converted to embeddings and stored against the user.
-- `/recognition` streams webcam frames, verifies liveness, matches against embeddings, and records attendance.
-- Attendance records are unique by `userId + date`, preventing duplicate daily marking.
-- Admins can search, filter, sort, and export attendance from `/attendance` and `/reports`.
-- Users can view personal attendance stats and monthly calendar from `/profile`.
-
-## API Highlights
-
-- `POST /api/auth/signup`
-- `POST /api/auth/login`
-- `GET /api/users`
-- `POST /api/users`
-- `POST /api/faces/samples`
-- `POST /api/recognition/identify`
-- `GET /api/attendance`
-- `POST /api/attendance/mark`
-- `GET /api/dashboard/summary`
-- `GET /api/analytics/trends`
-- `GET /api/reports/export`
-
-## Recognition Notes
-
-The backend uses `face_recognition` when native dependencies are available. On machines where dlib cannot be installed quickly, the service falls back to OpenCV quality checks and deterministic development embeddings so the product flow remains testable. Production deployments should install `face_recognition`, calibrate `FACE_DISTANCE_THRESHOLD`, and use camera-specific lighting checks.
-
-Liveness currently tracks blink evidence per recognition session with MediaPipe Face Mesh. For higher-security deployments, add challenge-response prompts, depth cameras, or model-based spoof detection.
-
-## Full Docker Run
-
-```bash
-cp .env.example .env
-docker compose up --build
-```
-
-Dashboard: `http://localhost:3000`
-API docs: `http://localhost:8000/docs`
-
-## Deployment
-
-- Deploy `apps/web` to Vercel and set `NEXT_PUBLIC_API_URL`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, and `DATABASE_URL`.
-- Deploy `services/api` to a Python container host with camera ingress permissions where needed.
-- Use managed PostgreSQL and run `npm run db:push` or Prisma migrations before first traffic.
-- Store captured sample images in Cloudinary if you enable long-term image retention.
+Recognition requires the API and an enrolled face profile. The browser does not pretend to recognize a face or record attendance when the API is missing.
