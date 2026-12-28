@@ -18,7 +18,15 @@ export function initials(name: string) {
     .toUpperCase();
 }
 
+export function isApiConfigured() {
+  return Boolean(process.env.NEXT_PUBLIC_API_URL?.trim());
+}
+
 export function absoluteApiUrl(path: string) {
-  const baseUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-  return `${baseUrl}${path.startsWith("/") ? path : `/${path}`}`;
+  const configuredUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+  const baseUrl = configuredUrl || (process.env.NODE_ENV === "development" ? "http://localhost:8000" : null);
+  if (!baseUrl) {
+    throw new Error("NEXT_PUBLIC_API_URL is not configured. Set it to the public attendance API origin.");
+  }
+  return `${baseUrl.replace(/\\/+$/, "")}${path.startsWith("/") ? path : `/${path}`}`;
 }
