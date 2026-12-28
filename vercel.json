@@ -16,7 +16,19 @@
     "api": {
       "root": "services/api",
       "runtime": "container",
-      "entrypoint": "Dockerfile"
+      "entrypoint": "Dockerfile",
+      "routes": [
+        {
+          "src": "/api/backend/(.*)",
+          "transforms": [
+            {
+              "type": "request.path",
+              "op": "set",
+              "args": "/api/$1"
+            }
+          ]
+        }
+      ]
     }
   },
   "rewrites": [
@@ -35,4 +47,3 @@
     }
   ]
 }
-
