@@ -24,7 +24,7 @@ import { relativeTime, useLiveAttendance } from "@/components/providers/live-att
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+import { cn, isApiConfigured } from "@/lib/utils";
 
 const navItems = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
@@ -77,8 +77,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className="absolute bottom-5 left-4 right-4 rounded-lg border bg-card/70 p-4">
           <div className="mb-3 flex items-center justify-between">
-            <span className="text-sm font-medium">Vision engine</span>
-            <Badge tone="success">Online</Badge>
+            <span className="text-sm font-medium">Attendance API</span>
+            <Badge tone={isApiConfigured() ? "info" : "warning"}>
+              {isApiConfigured() ? "URL set" : "Needs URL"}
+            </Badge>
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
             <span>Threshold</span>
