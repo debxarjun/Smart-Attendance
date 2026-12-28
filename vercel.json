@@ -21,6 +21,13 @@
   },
   "rewrites": [
     {
+      "source": "/api/backend/:path*",
+      "destination": {
+        "service": "api",
+        "path": "/api/:path*"
+      }
+    },
+    {
       "source": "/(.*)",
       "destination": {
         "service": "web"
@@ -28,3 +35,4 @@
     }
   ]
 }
+
