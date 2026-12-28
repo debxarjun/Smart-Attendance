@@ -28,5 +28,5 @@ export function absoluteApiUrl(path: string) {
   if (!baseUrl) {
     throw new Error("NEXT_PUBLIC_API_URL is not configured. Set it to the public attendance API origin.");
   }
-  return `${baseUrl.replace(/\\/+$/, "")}${path.startsWith("/") ? path : `/${path}`}`;
+  return `${baseUrl.replace(/\/+$/, "")}${path.startsWith("/") ? path : `/${path}`}`;
 }
