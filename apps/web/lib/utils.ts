@@ -22,12 +22,16 @@ export function isApiConfigured() {
   return Boolean(process.env.NEXT_PUBLIC_API_URL?.trim());
 }
 
+function trimTrailingSlashes(value: string) {
+  return value.replace(new RegExp("/+$"), "");
+}
+
 export function absoluteApiUrl(path: string) {
   const apiPath = path.startsWith("/") ? path : `/${path}`;
   const serviceUrl = typeof window === "undefined" ? process.env.ATTENDANCE_API_URL?.trim() : undefined;
 
   if (serviceUrl) {
-    return `${serviceUrl.replace(/\\/+$/, "")}${apiPath}`;
+    return `${trimTrailingSlashes(serviceUrl)}${apiPath}`;
   }
 
   const configuredUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
@@ -38,8 +42,8 @@ export function absoluteApiUrl(path: string) {
   // Browser requests go through the Next.js route, which forwards them to the private API service.
   if (baseUrl.startsWith("/")) {
     const browserPath = apiPath.startsWith("/api/") ? apiPath.slice(4) : apiPath;
-    return `${baseUrl.replace(/\\/+$/, "")}${browserPath}`;
+    return `${trimTrailingSlashes(baseUrl)}${browserPath}`;
   }
 
-  return `${baseUrl.replace(/\\/+$/, "")}${apiPath}`;
+  return `${trimTrailingSlashes(baseUrl)}${apiPath}`;
 }
