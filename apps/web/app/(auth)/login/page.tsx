@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Camera, Loader2, ShieldCheck, UserPlus } from "lucide-react";
@@ -16,6 +16,12 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [creatingAccount, setCreatingAccount] = useState(false);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("reason") === "attendance-session-expired") {
+      setError("Your attendance session expired. Sign in again to load saved attendance records.");
+    }
+  }, []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -159,4 +165,5 @@ export default function LoginPage() {
     </main>
   );
 }
+
 

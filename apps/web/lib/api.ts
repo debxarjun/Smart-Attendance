@@ -1,5 +1,15 @@
 import { absoluteApiUrl } from "@/lib/utils";
 
+export class ApiRequestError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number
+  ) {
+    super(message);
+    this.name = "ApiRequestError";
+  }
+}
+
 export type ApiUser = {
   id: string;
   externalId: string;
@@ -48,7 +58,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit, token?: stri
 
   if (!response.ok) {
     const message = await response.text();
-    throw new Error(message || `Request failed with ${response.status}`);
+    throw new ApiRequestError(message || `Request failed with ${response.status}`, response.status);
   }
 
   return response.json() as Promise<T>;
@@ -117,4 +127,5 @@ export async function createUser(payload: CreateUserPayload, token: string) {
     token
   );
 }
+
 

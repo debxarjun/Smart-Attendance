@@ -4,6 +4,7 @@ import { AttendanceTrendChart, DepartmentPieChart, HeatmapPanel, WeeklyBarChart 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useLiveAttendance } from "@/components/providers/live-attendance-provider";
+import { AttendanceSyncNotice } from "@/components/dashboard/attendance-sync-notice";
 
 export default function AnalyticsPage() {
   const { users, attendance, todayRecords } = useLiveAttendance();
@@ -29,6 +30,8 @@ export default function AnalyticsPage() {
           Daily, weekly, and monthly attendance trends with AI-ready operational insights.
         </p>
       </section>
+
+      <AttendanceSyncNotice />
 
       <section className="grid gap-5 xl:grid-cols-[1.35fr_0.85fr]">
         <AttendanceTrendChart />
@@ -67,3 +70,4 @@ function mostCommon(values: string[]) {
   }, {});
   return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
 }
+

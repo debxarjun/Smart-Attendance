@@ -4,6 +4,7 @@ import { AttendanceTable } from "@/components/dashboard/attendance-table";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { useLiveAttendance } from "@/components/providers/live-attendance-provider";
+import { AttendanceSyncNotice } from "@/components/dashboard/attendance-sync-notice";
 
 export default function AttendancePage() {
   const { readyUsers, todayRecords } = useLiveAttendance();
@@ -20,6 +21,8 @@ export default function AttendancePage() {
           Review daily attendance with search, filters, date range selection, sorting, and export controls.
         </p>
       </section>
+
+      <AttendanceSyncNotice />
 
       <section className="grid gap-4 md:grid-cols-3">
         <Card>
@@ -49,3 +52,4 @@ export default function AttendancePage() {
     </div>
   );
 }
+

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useSession } from "next-auth/react";
+import { signOut, useSession } from "next-auth/react";
 import { Camera, CameraOff, CheckCircle2, Frown, Meh, Pause, Play, ScanFace, ShieldAlert, Smile } from "lucide-react";
 import { toast } from "sonner";
 
@@ -52,6 +52,7 @@ export function RecognitionConsole() {
   const [running, setRunning] = useState(false);
   const [detection, setDetection] = useState<Detection | null>(null);
   const [statusMessage, setStatusMessage] = useState("Start the camera, then run recognition.");
+  const [sessionExpired, setSessionExpired] = useState(false);
   const recognizingRef = useRef(false);
   const { data: session } = useSession();
   const accessToken = (session?.user as { accessToken?: string } | undefined)?.accessToken;
@@ -120,10 +121,17 @@ export function RecognitionConsole() {
       } else if (result.duplicate) {
         toast.info("Attendance was already recorded today.");
       }
-    } catch {
+    } catch (error) {
       setRunning(false);
-      setStatusMessage("The attendance API could not process this frame. Check API health and try again.");
-      toast.error("Recognition request failed. Check the API connection.");
+      const status = error && typeof error === "object" && "status" in error ? Number(error.status) : undefined;
+      if (status === 401) {
+        setSessionExpired(true);
+        setStatusMessage("Your attendance API session expired. Sign in again to continue recognition.");
+        toast.error("Your session expired. Sign in again to continue.");
+      } else {
+        setStatusMessage("The attendance API could not process this frame. Check API health and try again.");
+        toast.error("Recognition request failed. Check the API connection.");
+      }
     } finally {
       recognizingRef.current = false;
     }
@@ -197,6 +205,14 @@ export function RecognitionConsole() {
                   ? "The recognition service is not ready yet. Please try again in a moment."
                   : "Sign in to Smart Attendance to use face recognition."}{" "}
                 {!accessToken && <Link className="font-semibold underline underline-offset-4" href="/login">Sign in</Link>}
+              </div>
+            )}
+            {sessionExpired && (
+              <div className="flex flex-col gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm sm:flex-row sm:items-center sm:justify-between" role="alert">
+                <span>Your attendance API session expired. Sign in again to continue recognition and reload saved records.</span>
+                <Button size="sm" onClick={() => void signOut({ redirectTo: "/login?reason=attendance-session-expired" })}>
+                  Sign in again
+                </Button>
               </div>
             )}
             <p className="text-sm text-muted-foreground" aria-live="polite">{statusMessage}</p>
@@ -311,7 +327,9 @@ async function recognizeWithApi(canvas: HTMLCanvasElement, token: string, sessio
     body: formData
   });
   if (!response.ok) {
-    throw new Error(`Recognition API returned ${response.status}`);
+    const error = new Error(`Recognition API returned ${response.status}`) as Error & { status: number };
+    error.status = response.status;
+    throw error;
   }
   const payload = await response.json();
   const result = payload.detections?.[0];
@@ -329,4 +347,5 @@ async function recognizeWithApi(canvas: HTMLCanvasElement, token: string, sessio
     message: String(result.message ?? "")
   };
 }
+
 

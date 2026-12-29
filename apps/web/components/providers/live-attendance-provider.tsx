@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 
-import { listAttendance } from "@/lib/api";
+import { ApiRequestError, listAttendance } from "@/lib/api";
 
 export const REQUIRED_FACE_SAMPLES = 3;
 
@@ -86,6 +86,8 @@ type LiveAttendanceContextValue = LiveState & {
   activeUser: LiveUser | null;
   readyUsers: LiveUser[];
   todayRecords: LiveAttendanceRecord[];
+  attendanceSyncStatus: "session-expired" | "unavailable" | null;
+  retryAttendanceSync: () => void;
   registerOrUpdateUser: (input: RegisterInput) => LiveUser;
   captureFaceSample: (input: RegisterInput) => LiveUser;
   markAttendance: (input: MarkAttendanceInput) => { record: LiveAttendanceRecord | null; duplicate: boolean; user: LiveUser | null };
@@ -108,6 +110,8 @@ const LiveAttendanceContext = createContext<LiveAttendanceContextValue | null>(n
 export function LiveAttendanceProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<LiveState>(emptyState);
   const [hydrated, setHydrated] = useState(false);
+  const [attendanceSyncStatus, setAttendanceSyncStatus] = useState<"session-expired" | "unavailable" | null>(null);
+  const [attendanceRetry, setAttendanceRetry] = useState(0);
   const { data: session } = useSession();
   const accessToken = (session?.user as { accessToken?: string } | undefined)?.accessToken;
 
@@ -135,7 +139,9 @@ export function LiveAttendanceProvider({ children }: { children: React.ReactNode
     if (!accessToken) return;
 
     let active = true;
+    let authorizationRejected = false;
     const refreshAttendance = async () => {
+      if (!active || authorizationRejected) return;
       try {
         const records = await listAttendance(accessToken);
         if (!active) return;
@@ -153,8 +159,15 @@ export function LiveAttendanceProvider({ children }: { children: React.ReactNode
           createdAt: record.markedAt
         }));
         setState((current) => ({ ...current, attendance }));
-      } catch {
-        // Keep the last successful data visible if the API is temporarily unavailable.
+        setAttendanceSyncStatus(null);
+      } catch (error) {
+        if (!active) return;
+        if (error instanceof ApiRequestError && error.status === 401) {
+          authorizationRejected = true;
+          setAttendanceSyncStatus("session-expired");
+          return;
+        }
+        setAttendanceSyncStatus("unavailable");
       }
     };
 
@@ -168,7 +181,7 @@ export function LiveAttendanceProvider({ children }: { children: React.ReactNode
       window.removeEventListener("attendly:attendance-updated", refreshAttendance);
       window.removeEventListener("focus", refreshAttendance);
     };
-  }, [accessToken]);
+  }, [accessToken, attendanceRetry]);
 
   const value = useMemo<LiveAttendanceContextValue>(() => {
     const today = todayKey();
@@ -181,6 +194,11 @@ export function LiveAttendanceProvider({ children }: { children: React.ReactNode
       activeUser,
       readyUsers,
       todayRecords,
+      attendanceSyncStatus,
+      retryAttendanceSync() {
+        setAttendanceSyncStatus(null);
+        setAttendanceRetry((current) => current + 1);
+      },
       registerOrUpdateUser(input) {
         let resultUser: LiveUser | null = null;
         setState((current) => {
@@ -381,7 +399,7 @@ export function LiveAttendanceProvider({ children }: { children: React.ReactNode
         setState(emptyState);
       }
     };
-  }, [state]);
+  }, [state, attendanceSyncStatus]);
 
   return <LiveAttendanceContext.Provider value={value}>{children}</LiveAttendanceContext.Provider>;
 }
@@ -451,3 +469,4 @@ function makeNotification(title: string, body: string, tone: LiveNotification["t
     createdAt: new Date().toISOString()
   };
 }
+
