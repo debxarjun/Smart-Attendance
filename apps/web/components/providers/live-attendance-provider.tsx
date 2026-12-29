@@ -1,6 +1,9 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { useSession } from "next-auth/react";
+
+import { listAttendance } from "@/lib/api";
 
 export const REQUIRED_FACE_SAMPLES = 3;
 
@@ -105,6 +108,8 @@ const LiveAttendanceContext = createContext<LiveAttendanceContextValue | null>(n
 export function LiveAttendanceProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<LiveState>(emptyState);
   const [hydrated, setHydrated] = useState(false);
+  const { data: session } = useSession();
+  const accessToken = (session?.user as { accessToken?: string } | undefined)?.accessToken;
 
   useEffect(() => {
     const stored = window.localStorage.getItem(storageKey);
@@ -125,6 +130,45 @@ export function LiveAttendanceProvider({ children }: { children: React.ReactNode
       window.localStorage.setItem(storageKey, JSON.stringify(state));
     }
   }, [hydrated, state]);
+
+  useEffect(() => {
+    if (!accessToken) return;
+
+    let active = true;
+    const refreshAttendance = async () => {
+      try {
+        const records = await listAttendance(accessToken);
+        if (!active) return;
+        const attendance: LiveAttendanceRecord[] = records.map((record) => ({
+          id: record.id,
+          userId: record.userId,
+          name: record.user?.name ?? "Unknown user",
+          externalId: record.user?.externalId ?? "",
+          department: record.department || record.user?.department?.name || "Unassigned",
+          date: record.date,
+          time: new Date(record.markedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }),
+          status: record.status === "LATE" ? "Late" : "Present",
+          confidence: record.confidence,
+          source: record.source === "manual" || record.source === "qr" ? record.source : "face",
+          createdAt: record.markedAt
+        }));
+        setState((current) => ({ ...current, attendance }));
+      } catch {
+        // Keep the last successful data visible if the API is temporarily unavailable.
+      }
+    };
+
+    void refreshAttendance();
+    const interval = window.setInterval(() => void refreshAttendance(), 20_000);
+    window.addEventListener("attendly:attendance-updated", refreshAttendance);
+    window.addEventListener("focus", refreshAttendance);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("attendly:attendance-updated", refreshAttendance);
+      window.removeEventListener("focus", refreshAttendance);
+    };
+  }, [accessToken]);
 
   const value = useMemo<LiveAttendanceContextValue>(() => {
     const today = todayKey();

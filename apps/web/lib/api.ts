@@ -12,6 +12,18 @@ export type ApiUser = {
   department?: { id: string; name: string; code: string } | null;
 };
 
+export type ApiAttendanceRecord = {
+  id: string;
+  userId: string;
+  date: string;
+  markedAt: string;
+  status: "PRESENT" | "LATE" | "ABSENT" | "EXCUSED" | "MANUAL";
+  confidence: number;
+  source: string;
+  department: string;
+  user?: ApiUser | null;
+};
+
 export type CreateUserPayload = {
   name: string;
   email: string;
@@ -80,6 +92,10 @@ export async function getFaceEnrollmentProgress(token: string, userId: string) {
 export async function listUsers(token: string, search?: string) {
   const query = search ? `?search=${encodeURIComponent(search)}` : "";
   return apiFetch<ApiUser[]>(`/users${query}`, undefined, token);
+}
+
+export async function listAttendance(token: string) {
+  return apiFetch<ApiAttendanceRecord[]>("/attendance?limit=500", undefined, token);
 }
 
 export async function createUser(payload: CreateUserPayload, token: string) {

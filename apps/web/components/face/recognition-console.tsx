@@ -114,8 +114,12 @@ export function RecognitionConsole() {
 
       setDetection(result);
       setStatusMessage(result.message);
-      if (result.marked) toast.success(`${result.name} marked present`);
-      else if (result.duplicate) toast.info("Attendance was already recorded today.");
+      if (result.marked) {
+        window.dispatchEvent(new Event("attendly:attendance-updated"));
+        toast.success(`${result.name} marked present`);
+      } else if (result.duplicate) {
+        toast.info("Attendance was already recorded today.");
+      }
     } catch {
       setRunning(false);
       setStatusMessage("The attendance API could not process this frame. Check API health and try again.");
