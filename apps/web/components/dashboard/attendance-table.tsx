@@ -18,7 +18,7 @@ export function AttendanceTable() {
   const [sortAsc, setSortAsc] = useState(false);
   const [fromDate, setFromDate] = useState(currentMonthStart);
   const [toDate, setToDate] = useState(todayDate);
-  const { attendance, users } = useLiveAttendance();
+  const { attendance, users, attendanceSyncStatus } = useLiveAttendance();
 
   const departments = useMemo(
     () => ["All departments", ...Array.from(new Set([...users.map((user) => user.department), ...attendance.map((record) => record.department)])).filter(Boolean)],
@@ -194,7 +194,9 @@ export function AttendanceTable() {
                   <tr className="bg-card/30">
                     <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
                       {attendance.length === 0
-                        ? "No live attendance yet. Register a user, capture 3 samples, then run recognition."
+                        ? attendanceSyncStatus
+                          ? "Attendance records are unavailable until the API session is restored. Sign in again to reload them."
+                          : "No live attendance yet. Register a user, capture 3 samples, then run recognition."
                         : "No records match these dates and filters. Try widening the date range or clearing a filter."}
                     </td>
                   </tr>
