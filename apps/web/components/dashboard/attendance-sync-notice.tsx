@@ -21,7 +21,7 @@ export function AttendanceSyncNotice() {
         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
         <p>
           {expired
-            ? "Your attendance API session expired. Records remain in the database; sign in again to load them."
+            ? "Your attendance API session expired. Sign in again to reload and verify attendance records."
             : "Attendance data could not be refreshed. Your current view may be out of date."}
         </p>
       </div>
