@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from typing import Any
 
@@ -105,19 +104,35 @@ class FaceEngine:
         if not quality.accepted:
             return EmbeddingResult(embedding=None, quality=quality, engine=self.engine)
 
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        if face_recognition is not None:
-            encodings = face_recognition.face_encodings(rgb, known_face_locations=locations)
-            if encodings:
-                return EmbeddingResult(
-                    embedding=[float(value) for value in encodings[0]],
-                    quality=quality,
-                    engine=self.engine,
-                )
+        if face_recognition is None:
+            unavailable = QualityResult(
+                quality=quality.quality,
+                sharpness=quality.sharpness,
+                brightness=quality.brightness,
+                face_count=quality.face_count,
+                accepted=False,
+                reason="The face-matching model is unavailable on this server. Recognition needs the face-recognition model; image-hash matching is not reliable.",
+            )
+            return EmbeddingResult(embedding=None, quality=unavailable, engine=self.engine)
 
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        encodings = face_recognition.face_encodings(rgb, known_face_locations=locations)
+        if encodings:
+            return EmbeddingResult(
+                embedding=[float(value) for value in encodings[0]],
+                quality=quality,
+                engine=self.engine,
+            )
         return EmbeddingResult(
-            embedding=self._fallback_embedding(image_bytes),
-            quality=quality,
+            embedding=None,
+            quality=QualityResult(
+                quality=quality.quality,
+                sharpness=quality.sharpness,
+                brightness=quality.brightness,
+                face_count=quality.face_count,
+                accepted=False,
+                reason="The face was detected but could not be encoded. Move closer, face the camera, and try again.",
+            ),
             engine=self.engine,
         )
 
@@ -141,15 +156,14 @@ class FaceEngine:
         if best_distance is None:
             return None, 0.0, None
 
-        confidence = max(0.0, min(1.0, 1.0 - (best_distance / max(settings.face_distance_threshold * 2, 0.01))))
-        if best_distance > settings.face_distance_threshold or confidence < settings.face_confidence_threshold:
+        # This is a normalized match score, not a probability. The distance
+        # threshold is the single acceptance gate; a second confidence gate
+        # used to silently reject ordinary matches at about 0.21 distance.
+        confidence = max(0.0, min(1.0, 1.0 - (best_distance / max(settings.face_distance_threshold, 0.01))))
+        if best_distance > settings.face_distance_threshold:
             return None, round(confidence, 4), round(best_distance, 4)
         return best_user_id, round(confidence, 4), round(best_distance, 4)
 
-    def _fallback_embedding(self, image_bytes: bytes) -> list[float]:
-        digest = hashlib.sha512(image_bytes).digest()
-        values = list(digest) * 2
-        return [round((value / 255.0) - 0.5, 6) for value in values[:128]]
-
 
 face_engine = FaceEngine()
+

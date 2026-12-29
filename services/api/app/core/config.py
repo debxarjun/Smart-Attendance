@@ -17,8 +17,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 60 * 12
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
-    face_confidence_threshold: float = Field(default=0.78, validation_alias="FACE_CONFIDENCE_THRESHOLD")
-    face_distance_threshold: float = Field(default=0.48, validation_alias="FACE_DISTANCE_THRESHOLD")
+    face_distance_threshold: float = Field(default=0.52, validation_alias="FACE_DISTANCE_THRESHOLD")
     liveness_ear_threshold: float = Field(default=0.22, validation_alias="LIVENESS_EAR_THRESHOLD")
     liveness_required_blinks: int = Field(default=1, validation_alias="LIVENESS_REQUIRED_BLINKS")
     attendance_late_after: str = Field(default="09:15", validation_alias="ATTENDANCE_LATE_AFTER")
@@ -66,4 +65,5 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
 

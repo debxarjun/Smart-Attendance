@@ -15,16 +15,18 @@ type Detection = {
   name: string;
   id: string;
   department: string;
-  confidence: number;
+  matchScore: number;
   emotion: Emotion;
   emotionConfidence: number;
   liveness: boolean;
+  blinkCount: number;
   marked: boolean;
   duplicate: boolean;
   message: string;
 };
 
-type Emotion = "Happy" | "Neutral" | "Sad";
+type Emotion = "Happy" | "Neutral" | "Sad" | "Unclear";
+type RecognitionOutcome = { detection: Detection | null; message: string };
 
 const emotionMeta = {
   Happy: {
@@ -41,6 +43,11 @@ const emotionMeta = {
     icon: Frown,
     badgeTone: "warning" as const,
     panel: "border-amber-400/40 bg-amber-500/12 text-amber-50"
+  },
+  Unclear: {
+    icon: Meh,
+    badgeTone: "default" as const,
+    panel: "border-slate-400/40 bg-slate-500/12 text-slate-50"
   }
 };
 
@@ -64,7 +71,11 @@ export function RecognitionConsole() {
 
   async function startCamera() {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
+      sessionId.current = crypto.randomUUID();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640, max: 640 }, height: { ideal: 480, max: 480 }, facingMode: "user" },
+        audio: false
+      });
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
@@ -106,13 +117,14 @@ export function RecognitionConsole() {
       canvas.height = video.videoHeight;
       canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-      const result = await recognizeWithApi(canvas, accessToken, sessionId.current);
-      if (!result) {
+      const outcome = await recognizeWithApi(canvas, accessToken, sessionId.current);
+      if (!outcome.detection) {
         setDetection(null);
-        setStatusMessage("No enrolled face matched this frame. Check enrollment, lighting, and camera position.");
+        setStatusMessage(outcome.message || "No enrolled face matched this frame. Check enrollment, lighting, and camera position.");
         return;
       }
 
+      const result = outcome.detection;
       setDetection(result);
       setStatusMessage(result.message);
       if (result.marked) {
@@ -141,7 +153,7 @@ export function RecognitionConsole() {
     if (!running) return;
     const timer = window.setInterval(() => {
       void recognize();
-    }, 2600);
+    }, 600);
     return () => window.clearInterval(timer);
   }, [running, recognize]);
 
@@ -161,7 +173,7 @@ export function RecognitionConsole() {
           <div className="absolute left-5 top-5 flex flex-wrap gap-2">
             <Badge tone={running ? "success" : "default"}>{running ? "Scanning" : "Standby"}</Badge>
             <Badge tone="info">Face matching</Badge>
-            <Badge tone="warning">Blink check</Badge>
+            <Badge tone="warning">Live blink check</Badge>
           </div>
           {detection && <EmotionOverlay detection={detection} />}
         </div>
@@ -173,7 +185,7 @@ export function RecognitionConsole() {
           <CardHeader>
             <div>
               <CardTitle>Recognition console</CardTitle>
-              <CardDescription>One attendance record per person per day with blink-based liveness</CardDescription>
+              <CardDescription>One attendance record per person per day, after face match and a live blink</CardDescription>
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -231,15 +243,17 @@ export function RecognitionConsole() {
                         {detection.id} - {detection.department}
                       </p>
                     </div>
-                    <Badge tone={detection.duplicate ? "warning" : "success"}>
-                      {detection.duplicate ? "Duplicate" : "Marked"}
+                    <Badge tone={!detection.liveness || detection.duplicate ? "warning" : "success"}>
+                      {!detection.liveness ? "Verifying" : detection.duplicate ? "Duplicate" : "Marked"}
                     </Badge>
                   </div>
                   <div className="grid gap-3 text-sm sm:grid-cols-3">
-                    <span className="rounded-md bg-background/70 p-3">Confidence {Math.round(detection.confidence * 100)}%</span>
-                    <span className="rounded-md bg-background/70 p-3">Liveness {detection.liveness ? "Pass" : "Pending"}</span>
+                    <span className="rounded-md bg-background/70 p-3">Match score {Math.round(detection.matchScore * 100)}%</span>
                     <span className="rounded-md bg-background/70 p-3">
-                      Emotion {detection.emotion} {Math.round(detection.emotionConfidence * 100)}%
+                      Blink {detection.blinkCount}/1 · {detection.liveness ? "Passed" : "Needed"}
+                    </span>
+                    <span className="rounded-md bg-background/70 p-3">
+                      Expression {detection.emotion} {Math.round(detection.emotionConfidence * 100)}%
                     </span>
                   </div>
                   <EmotionSummary detection={detection} />
@@ -265,7 +279,7 @@ export function RecognitionConsole() {
             </div>
             <div className="flex items-center gap-3">
               <ShieldAlert className="h-4 w-4 text-amber-500" />
-              Photo attacks are blocked until a blink sequence is observed.
+              Blink check looks for a live eye-close/open movement before marking attendance. It helps reject a still photo, but is not a guarantee against every spoof.
             </div>
           </CardContent>
         </Card>
@@ -285,7 +299,7 @@ function EmotionOverlay({ detection }: { detection: Detection }) {
           <Icon className="h-5 w-5" />
         </span>
         <div>
-          <p className="text-xs uppercase text-white/65">Emotion</p>
+          <p className="text-xs uppercase text-white/65">Facial expression estimate</p>
           <p className="text-lg font-semibold">
             {detection.emotion} - {Math.round(detection.emotionConfidence * 100)}%
           </p>
@@ -303,7 +317,7 @@ function EmotionSummary({ detection }: { detection: Detection }) {
     <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3 text-sm">
       <span className="flex items-center gap-2">
         <Icon className="h-4 w-4" />
-        Facial emotion
+        Facial expression estimate
       </span>
       <Badge tone={meta.badgeTone}>
         {detection.emotion} - {Math.round(detection.emotionConfidence * 100)}%
@@ -313,12 +327,12 @@ function EmotionSummary({ detection }: { detection: Detection }) {
 }
 
 function toEmotion(value: unknown): Emotion {
-  return value === "Happy" || value === "Neutral" || value === "Sad" ? value : "Neutral";
+  return value === "Happy" || value === "Neutral" || value === "Sad" || value === "Unclear" ? value : "Unclear";
 }
 
-async function recognizeWithApi(canvas: HTMLCanvasElement, token: string, sessionId: string): Promise<Detection | null> {
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
-  if (!blob) return null;
+async function recognizeWithApi(canvas: HTMLCanvasElement, token: string, sessionId: string): Promise<RecognitionOutcome> {
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
+  if (!blob) return { detection: null, message: "Could not prepare a camera frame. Restart the camera and try again." };
   const formData = new FormData();
   formData.append("image", blob, "frame.jpg");
   const response = await fetch(`${absoluteApiUrl("/api/recognition/identify")}?session_id=${sessionId}`, {
@@ -333,19 +347,25 @@ async function recognizeWithApi(canvas: HTMLCanvasElement, token: string, sessio
   }
   const payload = await response.json();
   const result = payload.detections?.[0];
-  if (!result?.name) return null;
-  return {
+  if (!result?.name) {
+    const engineMessage = payload.engine === "opencv-fallback"
+      ? "Face matching is unavailable on the API server. The server needs its face-recognition model installed and redeployed."
+      : "No registered face matched this frame. Check that three clear samples are registered, then improve lighting and face the camera directly.";
+    return { detection: null, message: String(result?.message ?? engineMessage) };
+  }
+  return { detection: {
     name: String(result.name),
     id: String(result.external_id ?? ""),
     department: String(result.department ?? ""),
-    confidence: Number(result.confidence),
+    matchScore: Number(result.confidence),
     emotion: toEmotion(result.emotion),
-    emotionConfidence: Number(result.emotion_confidence ?? 0.72),
+    emotionConfidence: Number(result.emotion_confidence ?? 0),
     liveness: Boolean(result.liveness_pass),
+    blinkCount: Number(result.blink_count ?? 0),
     marked: Boolean(result.marked),
     duplicate: Boolean(result.duplicate),
     message: String(result.message ?? "")
-  };
+  }, message: String(result.message ?? "") };
 }
 
 

@@ -39,7 +39,6 @@ from app.schemas.contracts import (
 from app.services.attendance import attendance_counts, mark_attendance_once
 from app.services.reports import build_csv, build_pdf, build_xlsx
 from app.vision.face_engine import face_engine
-from app.vision.emotion import estimate_emotion
 from app.vision.liveness import liveness_tracker
 
 router = APIRouter()
@@ -299,14 +298,13 @@ async def identify_face(
                     blink_count=0,
                     marked=False,
                     duplicate=False,
-                    message="No registered face matched the confidence threshold.",
+                    message="No registered face was close enough to this frame. Check that three clear samples are registered, then improve lighting and face the camera directly.",
                 )
             ],
         )
 
     frame = face_engine._decode(image_bytes)
-    emotion, emotion_confidence = estimate_emotion(frame)
-    liveness = liveness_tracker.update(session_id, frame)
+    liveness = liveness_tracker.update(session_id, frame, subject_user_id=matched_user_id)
     user_result = await session.execute(
         select(User).options(selectinload(User.department)).where(User.id == matched_user_id)
     )
@@ -325,8 +323,8 @@ async def identify_face(
                     department=department_name,
                     confidence=confidence,
                     distance=distance,
-                    emotion=emotion,
-                    emotion_confidence=emotion_confidence,
+                    emotion=liveness.expression,
+                    emotion_confidence=liveness.expression_confidence,
                     liveness_pass=False,
                     blink_count=liveness.blink_count,
                     marked=False,
@@ -356,8 +354,8 @@ async def identify_face(
                 department=department_name,
                 confidence=confidence,
                 distance=distance,
-                emotion=emotion,
-                emotion_confidence=emotion_confidence,
+                emotion=liveness.expression,
+                emotion_confidence=liveness.expression_confidence,
                 liveness_pass=True,
                 blink_count=liveness.blink_count,
                 marked=created,
@@ -544,4 +542,5 @@ async def export_report(
 
     headers = {"Content-Disposition": f'attachment; filename="attendance-{start}-{end}.{extension}"'}
     return Response(content=content, media_type=media_type, headers=headers)
+
 

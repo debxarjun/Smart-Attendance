@@ -8,6 +8,7 @@ try:
     import cv2
     import mediapipe as mp
     import numpy as np
+
     mp_face_mesh = getattr(getattr(mp, "solutions", None), "face_mesh", None)
 except Exception:  # pragma: no cover - optional native dependency guard
     cv2 = None
@@ -15,6 +16,7 @@ except Exception:  # pragma: no cover - optional native dependency guard
     np = None
 
 from app.core.config import get_settings
+from app.vision.emotion import EmotionLabel, estimate_expression
 
 
 settings = get_settings()
@@ -24,6 +26,9 @@ settings = get_settings()
 class LivenessState:
     blink_count: int = 0
     eye_closed: bool = False
+    eye_closed_since: float | None = None
+    open_eye_baseline: float | None = None
+    subject_user_id: str | None = None
     last_seen: float = field(default_factory=time)
 
 
@@ -34,6 +39,8 @@ class LivenessResult:
     eye_aspect_ratio: float | None
     score: float
     message: str
+    expression: EmotionLabel = "Unclear"
+    expression_confidence: float = 0.0
 
 
 class LivenessTracker:
@@ -43,49 +50,95 @@ class LivenessTracker:
             mp_face_mesh.FaceMesh(refine_landmarks=True, max_num_faces=1) if mp_face_mesh is not None else None
         )
 
-    def update(self, session_id: str, frame: Any) -> LivenessResult:
-        state = self.sessions.setdefault(session_id, LivenessState())
-        state.last_seen = time()
+    def update(self, session_id: str, frame: Any, subject_user_id: str | None = None) -> LivenessResult:
+        now = time()
+        for old_session_id, old_state in list(self.sessions.items()):
+            if now - old_state.last_seen > 300:
+                del self.sessions[old_session_id]
 
-        ear = self._eye_aspect_ratio(frame)
-        if ear is None:
+        state = self.sessions.setdefault(session_id, LivenessState())
+        if now - state.last_seen > 5:
+            state.blink_count = 0
+            state.eye_closed = False
+            state.eye_closed_since = None
+            state.open_eye_baseline = None
+            state.subject_user_id = None
+        state.last_seen = now
+        if subject_user_id is not None:
+            if state.subject_user_id is not None and state.subject_user_id != subject_user_id:
+                state.blink_count = 0
+                state.eye_closed = False
+                state.eye_closed_since = None
+                state.open_eye_baseline = None
+            state.subject_user_id = subject_user_id
+
+        landmarks = self._face_landmarks(frame)
+        if landmarks is None:
+            state.blink_count = 0
+            state.eye_closed = False
+            state.eye_closed_since = None
+            state.open_eye_baseline = None
             return LivenessResult(
                 passed=False,
                 blink_count=state.blink_count,
                 eye_aspect_ratio=None,
                 score=0.0,
-                message="Liveness unavailable; keep face centered and blink once.",
+                message="Face landmarks unavailable. Keep one face centered, then blink once.",
             )
 
-        eyes_closed = ear < settings.liveness_ear_threshold
+        ear = self._eye_aspect_ratio(landmarks, frame.shape[1], frame.shape[0])
+        expression, expression_confidence = estimate_expression(landmarks)
+
+        baseline = state.open_eye_baseline
+        if baseline is None:
+            baseline = max(ear, settings.liveness_ear_threshold)
+        threshold = max(0.14, min(settings.liveness_ear_threshold, baseline * 0.74))
+        eyes_closed = ear < threshold
+
         if eyes_closed and not state.eye_closed:
             state.eye_closed = True
-        elif not eyes_closed and state.eye_closed:
-            state.blink_count += 1
-            state.eye_closed = False
+            state.eye_closed_since = now
+        elif not eyes_closed:
+            if state.eye_closed:
+                duration = now - (state.eye_closed_since or now)
+                if 0.04 <= duration <= 1.5:
+                    state.blink_count += 1
+                state.eye_closed = False
+                state.eye_closed_since = None
+            state.open_eye_baseline = ear if state.open_eye_baseline is None else (
+                state.open_eye_baseline * 0.85 + ear * 0.15
+            )
 
         passed = state.blink_count >= settings.liveness_required_blinks
         score = min(1.0, state.blink_count / max(settings.liveness_required_blinks, 1))
+        message = (
+            f"Liveness verified: blink {state.blink_count}/{settings.liveness_required_blinks}."
+            if passed
+            else f"Blink once to verify you are live ({state.blink_count}/{settings.liveness_required_blinks})."
+        )
         return LivenessResult(
             passed=passed,
             blink_count=state.blink_count,
             eye_aspect_ratio=round(ear, 4),
             score=round(score, 4),
-            message="Liveness verified." if passed else "Blink once to verify liveness.",
+            message=message,
+            expression=expression,
+            expression_confidence=expression_confidence,
         )
 
-    def _eye_aspect_ratio(self, frame: Any) -> float | None:
+    def _face_landmarks(self, frame: Any) -> Any | None:
         if self.face_mesh is None or cv2 is None or np is None:
             return None
-
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        result = self.face_mesh.process(rgb)
+        try:
+            result = self.face_mesh.process(rgb)
+        except Exception:  # a malformed frame should not crash the recognition request
+            return None
         if not result.multi_face_landmarks:
             return None
+        return result.multi_face_landmarks[0].landmark
 
-        landmarks = result.multi_face_landmarks[0].landmark
-        height, width = frame.shape[:2]
-
+    def _eye_aspect_ratio(self, landmarks: Any, width: int, height: int) -> float:
         def point(index: int) -> Any:
             landmark = landmarks[index]
             return np.array([landmark.x * width, landmark.y * height])
@@ -99,7 +152,8 @@ class LivenessTracker:
         vertical_1 = np.linalg.norm(p2 - p6)
         vertical_2 = np.linalg.norm(p3 - p5)
         horizontal = np.linalg.norm(p1 - p4)
-        return float((vertical_1 + vertical_2) / (2.0 * horizontal))
+        return float((vertical_1 + vertical_2) / (2.0 * horizontal)) if horizontal > 0 else 0.0
 
 
 liveness_tracker = LivenessTracker()
+

@@ -113,7 +113,7 @@ class RecognitionDetection(BaseModel):
     department: str | None = None
     confidence: float
     distance: float | None = None
-    emotion: Literal["Happy", "Neutral", "Sad"] | None = None
+    emotion: Literal["Happy", "Neutral", "Sad", "Unclear"] | None = None
     emotion_confidence: float | None = None
     liveness_pass: bool
     blink_count: int
@@ -150,4 +150,5 @@ class ExportRequest(BaseModel):
     start: date
     end: date
     department: str | None = None
+
 
