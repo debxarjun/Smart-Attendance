@@ -1,86 +1,114 @@
-# VisageTrack — Smart Attendance
+# Smart Attendance
 
-VisageTrack is a face-recognition attendance system with blink-based liveness checks, duplicate prevention, attendance analytics, and CSV, Excel, and PDF exports.
+Smart Attendance (Attendly) is a browser-based attendance platform for face enrollment, live recognition, daily attendance records, analytics, and exports.
 
-## Stack
+**Live app:** [smart-attendance-ruddy-nine.vercel.app](https://smart-attendance-ruddy-nine.vercel.app/)
+
+## What it does
+
+- Sign in or create an account, then enroll a face profile with three camera samples.
+- Check camera-frame quality and compare live face embeddings with enrolled profiles.
+- Use a blink cue as a basic liveness check before attendance is recorded. It can help reject a still photo, but it is not a guarantee against every spoof.
+- Prevent duplicate attendance records for the same person on the same day.
+- Review attendance by date range, search and filter records, and export CSV, Excel, or PDF files.
+- View attendance trends, department totals, recent activity, and report summaries.
+- Show a facial-expression estimate (`Happy`, `Neutral`, `Sad`, or `Unclear`) based on face-landmark cues. This is a lightweight visual estimate, not a reliable reading of someone’s internal emotion.
+
+Recognition displays a normalized match score, not a probability. Results depend on enrollment quality, lighting, camera angle, and whether the face is clearly visible. Recognition requires the API and an enrolled face profile; the browser does not create a match or attendance record when the API is unavailable.
+
+## Technology
 
 - **Web app:** Next.js 15, TypeScript, Tailwind CSS, NextAuth credentials
 - **API:** FastAPI, SQLAlchemy, PostgreSQL
-- **Vision:** OpenCV, MediaPipe, and face-recognition
-- **Deployment:** Vercel multi-service project (Next.js web service + private Python container API)
+- **Vision:** OpenCV, MediaPipe, and `face-recognition`
+- **Hosting:** Vercel Services (public Next.js web service and private Python API service)
 
 ## Repository layout
 
-- `apps/web` — the Next.js dashboard
-- `services/api` — FastAPI authentication, attendance, and computer-vision service
+- `apps/web` — Next.js app, dashboard, camera UI, and same-origin API proxy
+- `services/api` — FastAPI authentication, attendance, face enrollment, recognition, and reports
 - `prisma/schema.prisma` — database schema reference
 - `docker-compose.yml` — local PostgreSQL, API, and web app
-- `vercel.json` — Vercel Services definitions, private service binding, and public routing
+- `vercel.json` — Vercel service definitions and routing
 
 ## Deploy on Vercel
 
-This repository is configured as one Vercel project with two services. Import the repository with the **Services** preset and keep the root directory at `./`.
+Import the repository as a Vercel **Services** project and keep the root directory set to `./`. The root `vercel.json` defines:
 
-The service layout is:
+- `web` — public Next.js service
+- `api` — private FastAPI container service
 
-- `web` — public Next.js service. All public site routes go to this service.
-- `api` — private FastAPI container service. It receives no direct public traffic.
-- `web` calls `api` through Vercel's `ATTENDANCE_API_URL` service binding. Browser requests use the same-origin `/api/backend/*` Next.js route, which forwards to the private service.
+The web service calls the API using Vercel’s `ATTENDANCE_API_URL` service binding. The browser calls the same-origin `/api/backend/*` proxy; it does not need a separate API account or a public API URL.
 
-People use one Smart Attendance account for the web app and recognition service. They can create an account from the sign-in page, then enroll their own face from Registration; admins can enroll other people. The browser does not need a separately configured API account.
-
-After importing, refresh the Services configuration if Vercel still shows the repository's earlier setup. Confirm it detects both `web` and `api` from the root `vercel.json`.
-
-Configure environment variables before the first production deployment:
+Set these environment variables before the first production deployment:
 
 ### Web service
 
-| Variable | Value |
+| Variable | Purpose |
 | --- | --- |
-| `NEXT_PUBLIC_API_URL` | Optional. On Vercel, browser requests default to the same-origin `/api/backend` proxy, which uses the `ATTENDANCE_API_URL` service binding. |
-| `NEXTAUTH_SECRET` | A unique random secret |
-| `NEXTAUTH_URL` | The Vercel deployment URL, such as `https://your-project.vercel.app` |
+| `NEXTAUTH_SECRET` | Unique random secret for NextAuth |
+| `NEXTAUTH_URL` | Production web URL, for example `https://your-project.vercel.app` |
+| `NEXT_PUBLIC_API_URL` | Optional. The Vercel deployment uses the same-origin API proxy by default. |
 
 ### API service
 
-| Variable | Value |
+| Variable | Purpose |
 | --- | --- |
-| `ENVIRONMENT` | `production` |
-| `DATABASE_URL` | Connection string for a managed PostgreSQL database |
-| `JWT_SECRET` | A unique random secret different from `NEXTAUTH_SECRET` |
-| `SEED_ADMIN_EMAIL` | Email for the initial administrator |
-| `SEED_ADMIN_PASSWORD` | A strong password for the initial administrator |
+| `ENVIRONMENT` | Set to `production` |
+| `DATABASE_URL` | Managed PostgreSQL connection string |
+| `JWT_SECRET` | Unique random secret, different from `NEXTAUTH_SECRET` |
+| `SEED_ADMIN_EMAIL` | Initial administrator email |
+| `SEED_ADMIN_PASSWORD` | Strong initial administrator password |
 | `PORT` | `8000` |
 
-Do not create an `ATTENDANCE_API_URL` environment variable yourself. Vercel injects it from the service binding in `vercel.json`. The API remains private; do not add a public rewrite to it. The browser proxy route is part of the web service.
-
-A managed PostgreSQL database is required because Vercel container filesystems are not durable storage. The API creates its tables on startup and creates the initial admin only when the database has no users. Production does not use the public demo password. Keep the database URL and both application secrets private.
+Vercel injects `ATTENDANCE_API_URL` from the service binding; do not set it manually. Keep the API private and do not add a public rewrite for it. Use managed PostgreSQL because Vercel container filesystems are not durable. The API creates its tables on startup and creates the initial administrator only when the database has no users. Production does not use the development demo password. Keep the database URL and application secrets private.
 
 ## Run locally
 
-1. Copy `.env.example` to `.env`.
+Requirements: Node.js 20 or later, Python 3.11 or later, and Docker for PostgreSQL.
+
+1. Copy `.env.example` to `.env` and configure the local database and secrets.
 2. Start PostgreSQL:
    ```bash
    docker compose up postgres
    ```
-3. Install Node packages and start the API:
+3. In one terminal, install and start the API:
+   ```bash
+   cd services/api
+   python -m venv .venv
+   # Windows PowerShell: .\.venv\Scripts\Activate.ps1
+   # macOS/Linux: source .venv/bin/activate
+   python -m pip install -e ".[dev]"
+   python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+   ```
+4. In a second terminal, install and start the web app from the repository root:
    ```bash
    npm install
-   npm run dev:api
-   ```
-4. In another terminal, start the web app:
-   ```bash
    npm run dev:web
    ```
 
-Open `http://localhost:3000`. In development, the bootstrap admin defaults to `admin@attendly.local` / `Attendly@2026`; change these values in `.env` before sharing the environment.
+Open `http://localhost:3000`. For local development, the bootstrap administrator defaults to `admin@attendly.local` / `Attendly@2026`; override these values before sharing a local environment.
 
-## Main workflows
+## Checks
 
-- Admins create users and capture three webcam samples from Registration.
-- The API checks image quality, extracts embeddings, and stores accepted face samples.
-- Recognition sends camera frames to the API, checks a blink for liveness, matches enrolled embeddings, and records attendance once per person per day.
-- Attendance, analytics, and reports provide filters and CSV, Excel, or PDF exports.
+From the repository root:
 
-Recognition requires the API and an enrolled face profile. The browser does not pretend to recognize a face or record attendance when the API is missing.
+```bash
+npm run build
+npm run typecheck
+npm run lint
+```
+
+From `services/api` with its development dependencies installed:
+
+```bash
+python -m pytest tests
+python -m compileall -q app
+```
+
+The production smoke check for the current deployment returned `{"status":"ok","service":"smart-attendance-api"}` from `/api/backend/health`. The authenticated dashboard, registration, recognition, attendance, analytics, reports, and users routes loaded, and the camera preview started and stopped. The smoke check did not submit a recognition scan because a successful scan can write an attendance record. Test recognition with an enrolled test person when it is safe to create that record.
+
+## Privacy and limitations
+
+Face registration and attendance use the configured server and database; they are not stored only in the browser. A camera preview is opened only after the user starts it. Recognition sends camera frames to the API after the user starts recognition. Blink liveness and facial-expression estimates are signals for this demo, not guarantees or identity/security proofs.
 
