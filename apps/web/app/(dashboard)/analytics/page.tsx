@@ -7,12 +7,14 @@ import { useLiveAttendance } from "@/components/providers/live-attendance-provid
 import { AttendanceSyncNotice } from "@/components/dashboard/attendance-sync-notice";
 
 export default function AnalyticsPage() {
-  const { users, attendance, todayRecords } = useLiveAttendance();
+  const { users, attendance, todayRecords, attendanceSyncStatus } = useLiveAttendance();
   const late = attendance.filter((record) => record.status === "Late").length;
   const topDepartment = mostCommon(attendance.map((record) => record.department));
   const topEmotion = mostCommon(attendance.map((record) => record.emotion).filter(Boolean) as string[]);
   const insights =
-    attendance.length > 0
+    attendanceSyncStatus
+      ? ["Attendance data is unavailable until the API session is restored. Sign in again to refresh analytics."]
+      : attendance.length > 0
       ? [
           `${todayRecords.length} attendance record(s) were captured today.`,
           `${late} late arrival(s) have been detected from live recognition.`,
