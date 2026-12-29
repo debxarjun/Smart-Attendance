@@ -1,4 +1,4 @@
-# Smart Attendance
+# Attendly
 
 Smart Attendance (Attendly) is a browser-based attendance platform for face enrollment, live recognition, daily attendance records, analytics, and exports.
 
